@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "birdeye-remote-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.1.38",
+        "https://mcp.birdeye.so/mcp",
+        "--header",
+        "x-api-key:${BIRDEYE_API_KEY}"
+      ],
+      "env": {
+        "BIRDEYE_API_KEY": "<YOUR_BIRDEYE_API_KEY>"
+      }
+    },
+    "solscope-risk-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "tsx",
+        "./src/mcp/server.ts"
+      ],
+      "env": {
+        "BIRDEYE_API_KEY": ""
+      }
+    }
+  }
+}

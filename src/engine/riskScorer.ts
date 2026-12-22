@@ -8,47 +8,69 @@ export function scoreTokenRisk(
   overview: TokenOverviewData,
   security: TokenSecurityData
 ): RiskBreakdown {
-  // Pillar 1: Authority & Contract Safety (0 - 30)
+  // Pillar 1: Authority & Contract Safety (0 - 30) — FAIL-CLOSED
   let authScore = 0;
   const authNotes: string[] = [];
-  if (security.mintAuthority === null) {
-    authScore += 15;
-    authNotes.push('Mint revoked');
+
+  if (!security.authoritiesVerified) {
+    authScore = 10;
+    authNotes.push('RPC Unverified (Fail-Closed 10/30)');
   } else {
-    authNotes.push('Mint ACTIVE (-15)');
+    if (security.mintAuthority === null) {
+      authScore += 15;
+      authNotes.push('Mint revoked');
+    } else {
+      authNotes.push('Mint ACTIVE (-15)');
+    }
+
+    if (security.freezeAuthority === null) {
+      authScore += 13;
+      authNotes.push('Freeze revoked');
+    } else {
+      authNotes.push('Freeze ACTIVE (-13)');
+    }
+
+    if (!security.isToken2022) {
+      authScore += 2;
+      authNotes.push('Standard SPL');
+    } else {
+      const ext = security.token2022Extensions;
+      if (ext?.hasPermanentDelegate) {
+        authScore = Math.max(0, authScore - 18);
+        authNotes.push('PermDelegate ACTIVE');
+      } else if (ext?.defaultAccountStateFrozen) {
+        authScore = Math.max(0, authScore - 15);
+        authNotes.push('DefaultFrozen ACTIVE');
+      } else if (ext?.transferFeeBps && ext.transferFeeBps >= 1000) {
+        authScore = Math.max(0, authScore - 14);
+        authNotes.push(`${(ext.transferFeeBps / 100).toFixed(0)}% Tax`);
+      } else if (ext?.transferFeeBps && ext.transferFeeBps > 0) {
+        authNotes.push(`Token-2022 (${(ext.transferFeeBps / 100).toFixed(1)}% fee)`);
+      } else {
+        authScore += 2;
+        authNotes.push('Token-2022 Clean');
+      }
+    }
   }
 
-  if (security.freezeAuthority === null) {
-    authScore += 13;
-    authNotes.push('Freeze revoked');
-  } else {
-    authNotes.push('Freeze ACTIVE (-13)');
-  }
-
-  if (!security.isToken2022) {
-    authScore += 2;
-    authNotes.push('Standard SPL');
-  } else {
-    authScore += 1;
-    authNotes.push('Token-2022');
-  }
-
-  // Pillar 2: Holder Concentration (0 - 25)
+  // Pillar 2: Holder Distribution (0 - 25)
   const conc = security.top10NonVaultPct;
-  let holderScore = 25;
+  let holderScore = 15;
   let holderSummary = '';
-  if (security.topHolders.length === 0) {
+
+  if (security.holderScanStatus !== 'verified') {
     holderScore = 15;
-    holderSummary = 'RPC largest-accounts unavailable; baseline neutral weight applied.';
+    holderSummary =
+      'Public RPC blocks unindexed holder scan (HTTP 403/429); neutral 15/25 applied.';
   } else if (conc <= 20) {
     holderScore = 24;
-    holderSummary = `Well-distributed supply (${conc.toFixed(1)}% in top non-vault accounts).`;
+    holderSummary = `Well-distributed supply (${conc.toFixed(1)}% in top non-vault EOA wallets).`;
   } else if (conc <= 35) {
     holderScore = 19;
     holderSummary = `Moderate top-holder concentration (${conc.toFixed(1)}% non-vault).`;
   } else if (conc <= 55) {
     holderScore = 12;
-    holderSummary = `Elevated concentration (${conc.toFixed(1)}% held by top accounts).`;
+    holderSummary = `Elevated whale concentration (${conc.toFixed(1)}% held by top EOAs).`;
   } else {
     holderScore = Math.max(2, Math.round(25 - (conc - 40) * 0.5));
     holderSummary = `Critical insider concentration (${conc.toFixed(1)}% top non-vault supply).`;
@@ -82,9 +104,9 @@ export function scoreTokenRisk(
 
   if (totalTx > 500) mktScore += 3;
   if (buyRatio >= 0.35 && buyRatio <= 0.72) {
-    mktScore += 4; // healthy two-sided market
+    mktScore += 4;
   } else if (buyRatio > 0.92 && totalTx > 100) {
-    mktScore = Math.max(1, mktScore - 10); // honeypot orderflow warning
+    mktScore = Math.max(1, mktScore - 10);
   }
 
   const ageHours = overview.pairCreatedAt
@@ -103,11 +125,24 @@ export function scoreTokenRisk(
 
   let overallScore = authScore + holderScore + liqScore + mktScore;
 
-  // Hard cap when freeze or mint authority is active so dangerous tokens never look "safe"
-  if (security.freezeAuthority !== null && security.mintAuthority !== null) {
-    overallScore = Math.min(overallScore, 24);
-  } else if (security.freezeAuthority !== null || security.mintAuthority !== null) {
-    overallScore = Math.min(overallScore, 48);
+  // Deterministic Fail-Closed Hard Caps
+  const ext = security.token2022Extensions;
+  if (!security.authoritiesVerified) {
+    overallScore = Math.min(overallScore, 55);
+  } else {
+    if (
+      (security.freezeAuthority !== null && security.mintAuthority !== null) ||
+      ext?.hasPermanentDelegate ||
+      ext?.defaultAccountStateFrozen
+    ) {
+      overallScore = Math.min(overallScore, 22);
+    } else if (
+      security.freezeAuthority !== null ||
+      security.mintAuthority !== null ||
+      (ext?.transferFeeBps != null && ext.transferFeeBps >= 1000)
+    ) {
+      overallScore = Math.min(overallScore, 42);
+    }
   }
 
   overallScore = Math.max(0, Math.min(100, Math.round(overallScore)));
@@ -163,6 +198,7 @@ export function scoreTokenRisk(
 }
 
 function formatCompact(num: number): string {
+  if (!Number.isFinite(num) || num <= 0) return '0';
   if (num >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(2)}B`;
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
   if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`;

@@ -1,49 +1,123 @@
-import { runTokenResearchAgent, answerCopilotQuestion } from '../src/engine/researchAgent.ts';
+import {
+  bigIntSupplyToUi,
+  parseToken2022Extensions,
+} from '../src/engine/birdeyeAdapter.ts';
+import { scoreTokenRisk } from '../src/engine/riskScorer.ts';
+import {
+  answerCopilotQuestion,
+  formatCleanUsd,
+  runTokenResearchAgent,
+} from '../src/engine/researchAgent.ts';
 import { getActiveProxyStatus } from '../src/engine/httpClient.ts';
+import { runMcpProtocolSelfTest } from '../src/mcp/server.ts';
+import { isValidSolanaMintOrFixture } from '../src/engine/presets.ts';
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) throw new Error(`Assertion failed: ${msg}`);
+}
 
 async function main() {
   console.log('Network Dispatcher:', getActiveProxyStatus());
 
-  // 1. Live Mainnet Test: Jupiter (JUP)
-  const jupMint = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
-  console.log('\n--- Testing Live Solana Mainnet Token: JUP ---');
-  const jup = await runTokenResearchAgent(jupMint);
-  console.log({
-    symbol: jup.overview.symbol,
+  // 1. Unit Assertions: USD Formatting, BigInt Overflow Safety, Base58 Validation, Fail-Closed Cap
+  assert(
+    formatCleanUsd(995_000_000) === '$995.00M',
+    `Expected $995.00M, got ${formatCleanUsd(995_000_000)}`
+  );
+  assert(
+    formatCleanUsd(0.00001842) === '$0.00001842',
+    `Expected non-scientific micro-cap price, got ${formatCleanUsd(0.00001842)}`
+  );
+  assert(formatCleanUsd(0) === '$0.00', 'Expected $0.00 on zero');
+
+  // BONK raw supply ~8.88e18 (> Number.MAX_SAFE_INTEGER 9.007e15) with 5 decimals
+  const bonkUi = bigIntSupplyToUi('8887243368635290734', 5);
+  assert(
+    bonkUi > 88_872_433_686_000 && bonkUi < 88_872_433_687_000,
+    `BigInt supply overflow guard failed: ${bonkUi}`
+  );
+
+  assert(
+    !isValidSolanaMintOrFixture('not-a-valid-base58-mint!!!'),
+    'Invalid Base58 string should be rejected'
+  );
+
+  const extParsed = parseToken2022Extensions([
+    {
+      extension: 'permanentDelegate',
+      state: { delegate: 'DelegateKey11111111111111111111111111111' },
+    },
+    {
+      extension: 'transferFeeConfig',
+      state: { newerTransferFee: { transferFeeBasisPoints: 2500 } },
+    },
+  ]);
+  assert(
+    Boolean(extParsed?.hasPermanentDelegate && extParsed?.transferFeeBps === 2500),
+    'Token-2022 extension parser failed'
+  );
+
+  // Fail-closed RPC test: when authoritiesVerified === false, score MUST cap <= 55 (never 90/100)
+  const jup = await runTokenResearchAgent(
+    'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'
+  );
+  const unverifiedRisk = scoreTokenRisk(jup.overview, {
+    ...jup.security,
+    authoritiesVerified: false,
+  });
+  assert(
+    unverifiedRisk.overallScore <= 55,
+    `Fail-closed cap failed: got ${unverifiedRisk.overallScore}`
+  );
+
+  console.log('\n--- Live Mainnet Verification: JUP & BONK ---');
+  const bonk = await runTokenResearchAgent(
+    'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'
+  );
+  console.log('JUP:', {
     priceUsd: jup.overview.priceUsd,
     liquidityUsd: Math.round(jup.overview.liquidityUsd),
-    volume24hUsd: Math.round(jup.overview.volume24hUsd),
-    mintAuthority: jup.security.mintAuthority,
-    freezeAuthority: jup.security.freezeAuthority,
-    top10HolderPct: jup.security.top10HolderPct,
-    top10NonVaultPct: jup.security.top10NonVaultPct,
+    authoritiesVerified: jup.security.authoritiesVerified,
+    supplyRaw: jup.security.supplyRaw,
     safetyScore: jup.risk.overallScore,
     verdict: jup.risk.verdict,
-    mcpTraceCount: jup.mcpTraces.length,
+    mcpTraces: jup.mcpTraces.length,
   });
-  console.log('Copilot Answer:', answerCopilotQuestion(jup, 'Is JUP safe from rug pulls?'));
-
-  // 2. Adversarial Risk Test: RUGSIM
-  console.log('\n--- Testing Adversarial Risk Fixture: RUGSIM ---');
-  const rug = await runTokenResearchAgent('RugSim9999999999999999999999999999999999999');
-  console.log({
-    symbol: rug.overview.symbol,
-    safetyScore: rug.risk.overallScore,
-    verdict: rug.risk.verdict,
-    criticalFlags: rug.security.securityFlags.filter((f) => f.severity === 'critical').map((f) => f.code),
+  console.log('BONK:', {
+    priceUsd: bonk.overview.priceUsd,
+    supplyRaw: bonk.security.supplyRaw,
+    supplyUi: Math.round(bonk.security.supplyUi),
+    safetyScore: bonk.risk.overallScore,
   });
+  assert(jup.security.authoritiesVerified, 'Expected JUP authoritiesVerified=true');
+  assert(jup.mcpTraces.length === 4, 'Expected 4 chained MCP traces on JUP');
+  assert(
+    BigInt(bonk.security.supplyRaw) > BigInt(Number.MAX_SAFE_INTEGER),
+    'Expected BONK raw supply > MAX_SAFE_INTEGER'
+  );
+  console.log(
+    'Copilot Token-2022 check:',
+    answerCopilotQuestion(jup, 'Does JUP have Token-2022 tax extensions?')
+  );
 
-  if (jup.overview.priceUsd <= 0) {
-    throw new Error('Expected live JUP priceUsd > 0');
-  }
-  if (jup.risk.overallScore < 60) {
-    throw new Error(`Expected JUP safetyScore >= 60, got ${jup.risk.overallScore}`);
-  }
-  if (rug.risk.overallScore > 30) {
-    throw new Error(`Expected RUGSIM safetyScore <= 30, got ${rug.risk.overallScore}`);
-  }
+  // 2. Real @modelcontextprotocol/sdk Client <-> McpServer InMemoryTransport Handshake
+  console.log('\n--- MCP JSON-RPC In-Memory Protocol Self-Test ---');
+  const selfTest = await runMcpProtocolSelfTest();
+  console.log(selfTest);
+  assert(
+    selfTest.registeredTools.length === 4,
+    'Expected 4 registered MCP tools'
+  );
+  assert(
+    selfTest.adversarialCheck.overallScore <= 22,
+    `Expected RUGSIM score <= 22, got ${selfTest.adversarialCheck.overallScore}`
+  );
+  assert(
+    selfTest.adversarialCheck.criticalFlags.includes('TOKEN2022_PERM_DELEGATE'),
+    'Expected RUGSIM to trigger TOKEN2022_PERM_DELEGATE'
+  );
 
-  console.log('\n✅ ALL ENGINE & MCP PIPELINE ASSERTIONS PASSED!');
+  console.log('\n✅ ALL PROTOCOL, FAIL-CLOSED, BIGINT, TOKEN-2022 & MCP HANDSHAKE TESTS PASSED!');
 }
 
 main().catch((err) => {

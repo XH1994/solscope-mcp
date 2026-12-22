@@ -1,7 +1,18 @@
 export type DataProviderKind =
   | 'birdeye-mcp'
   | 'solana-rpc+dexscreener'
+  | 'estimated-ohlcv'
   | 'verified-snapshot';
+
+export type HolderAccountKind =
+  | 'dex_pool_vault'
+  | 'program_pda_vault'
+  | 'eoa_wallet';
+
+export type HolderScanStatus =
+  | 'verified'
+  | 'rpc_throttled_large_mint'
+  | 'unavailable';
 
 export interface McpToolCallTrace {
   id: string;
@@ -46,6 +57,8 @@ export interface TokenOverviewData {
 export interface TopHolderEntry {
   rank: number;
   address: string;
+  ownerAddress?: string;
+  accountKind: HolderAccountKind;
   amountUi: number;
   pctOfSupply: number;
   label?: string;
@@ -59,10 +72,22 @@ export interface SecurityFlag {
   detail: string;
 }
 
+export interface Token2022ExtensionAudit {
+  hasPermanentDelegate: boolean;
+  permanentDelegate: string | null;
+  transferFeeBps: number | null;
+  defaultAccountStateFrozen: boolean;
+  extensionNames: string[];
+}
+
 export interface TokenSecurityData {
+  authoritiesVerified: boolean;
+  holderScanStatus: HolderScanStatus;
   mintAuthority: string | null;
   freezeAuthority: string | null;
   isToken2022: boolean;
+  token2022Extensions?: Token2022ExtensionAudit;
+  supplyRaw: string;
   supplyUi: number;
   decimals: number;
   mutableMetadata: boolean | null;
@@ -81,6 +106,7 @@ export interface OhlcvPoint {
   low: number;
   close: number;
   volume: number;
+  isEstimated?: boolean;
 }
 
 export interface RiskPillarScore {
@@ -118,6 +144,7 @@ export interface AiResearchMemo {
 export interface FullTokenResearchReport {
   generatedAt: string;
   engineMode: DataProviderKind;
+  ohlcvMode: 'birdeye-1h' | 'estimated-anchor-curve';
   overview: TokenOverviewData;
   security: TokenSecurityData;
   ohlcv: OhlcvPoint[];
@@ -147,5 +174,28 @@ export interface WorkshopTakeawaysConfig {
     stuckOn: string;
     breakthrough: string;
   };
-  customLiveNote: string;
+  liveStreamObservation: string;
+}
+
+export interface McpSelfTestResult {
+  ok: boolean;
+  executedAt: string;
+  durationMs: number;
+  serverName: string;
+  registeredTools: string[];
+  liveCheck: {
+    mint: string;
+    symbol: string;
+    authoritiesVerified: boolean;
+    mintAuthority: string | null;
+    freezeAuthority: string | null;
+    overallScore: number;
+  };
+  adversarialCheck: {
+    symbol: string;
+    overallScore: number;
+    verdict: string;
+    criticalFlags: string[];
+  };
+  coreAuditCodeSnippet: string;
 }

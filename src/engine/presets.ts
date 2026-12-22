@@ -9,6 +9,13 @@ export const PRESET_TOKENS: PresetTokenItem[] = [
     category: 'DeFi',
   },
   {
+    symbol: 'ORCA',
+    name: 'Orca',
+    address: 'orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE',
+    tag: 'CLMM DEX',
+    category: 'DeFi',
+  },
+  {
     symbol: 'BONK',
     name: 'Bonk',
     address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
@@ -23,25 +30,27 @@ export const PRESET_TOKENS: PresetTokenItem[] = [
     category: 'DeFi',
   },
   {
-    symbol: 'JTO',
-    name: 'Jito',
-    address: 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
-    tag: 'MEV & Liquid Staking',
-    category: 'Infra',
-  },
-  {
     symbol: 'RUGSIM',
-    name: 'ShadowPump Honeypot (Risk Audit Test)',
+    name: 'ShadowPump Honeypot (Token-2022 Trap)',
     address: 'RugSim9999999999999999999999999999999999999',
-    tag: 'Active Freeze + Whale Alert',
+    tag: 'Freeze + 25% Tax Trap',
     category: 'RiskDemo',
   },
 ];
 
+export const ADVERSARIAL_MINT = 'RugSim9999999999999999999999999999999999999';
+
+const BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export function isValidSolanaMintOrFixture(address: string): boolean {
+  const trimmed = address.trim();
+  return trimmed === ADVERSARIAL_MINT || BASE58_REGEX.test(trimmed);
+}
+
 /**
- * Deterministic high-risk adversarial test fixture ("RUGSIM") so developers and judges
- * can immediately verify how SolScope MCP catches active Mint/Freeze authorities,
- * extreme top-holder concentration (78.4%), and wash-traded thin liquidity without touching dangerous contracts.
+ * Deterministic adversarial stress-test fixture ("RUGSIM") demonstrating how SolScope MCP
+ * catches active SPL Mint/Freeze authorities, Token-2022 permanentDelegate + 25% transfer fee traps,
+ * extreme top-holder insider concentration (78.4%), and 96.4% buy-only honeypot orderflow.
  */
 export function buildAdversarialRiskFixture(): Omit<
   FullTokenResearchReport,
@@ -50,7 +59,10 @@ export function buildAdversarialRiskFixture(): Omit<
   const now = Date.now();
   const points = Array.from({ length: 24 }, (_, idx) => {
     const t = now - (23 - idx) * 3600_000;
-    const base = idx < 16 ? 0.00042 * (1 + idx * 0.14) : 0.0031 * Math.pow(0.76, idx - 15);
+    const base =
+      idx < 16
+        ? 0.00042 * (1 + idx * 0.14)
+        : 0.0031 * Math.pow(0.76, idx - 15);
     const open = Number(base.toFixed(6));
     const close = Number((base * (idx < 16 ? 1.11 : 0.81)).toFixed(6));
     const high = Number((Math.max(open, close) * 1.09).toFixed(6));
@@ -63,16 +75,18 @@ export function buildAdversarialRiskFixture(): Omit<
       low,
       close,
       volume: Math.round(18_000 + (idx === 16 ? 410_000 : idx * 6_500)),
+      isEstimated: false,
     };
   });
 
   return {
     generatedAt: new Date().toISOString(),
     engineMode: 'verified-snapshot',
+    ohlcvMode: 'estimated-anchor-curve',
     overview: {
-      address: 'RugSim9999999999999999999999999999999999999',
+      address: ADVERSARIAL_MINT,
       symbol: 'RUGSIM',
-      name: 'ShadowPump Honeypot (Adversarial Audit Case)',
+      name: 'ShadowPump Honeypot (Token-2022 Audit Case)',
       decimals: 6,
       priceUsd: 0.000384,
       priceChange5m: -14.8,
@@ -90,9 +104,19 @@ export function buildAdversarialRiskFixture(): Omit<
       pairCreatedAt: now - 7 * 3600_000,
     },
     security: {
+      authoritiesVerified: true,
+      holderScanStatus: 'verified',
       mintAuthority: '7fH9kDeployerMintAuthActive1111111111111111',
       freezeAuthority: '7fH9kDeployerFreezeAuthActive11111111111111',
       isToken2022: true,
+      token2022Extensions: {
+        hasPermanentDelegate: true,
+        permanentDelegate: '7fH9kDeployerPermDelegate111111111111111111',
+        transferFeeBps: 2500,
+        defaultAccountStateFrozen: false,
+        extensionNames: ['permanentDelegate', 'transferFeeConfig'],
+      },
+      supplyRaw: '10000000000000000',
       supplyUi: 10_000_000_000,
       decimals: 6,
       mutableMetadata: true,
@@ -103,49 +127,61 @@ export function buildAdversarialRiskFixture(): Omit<
         {
           rank: 1,
           address: '7fH9kDeployerWalletClusterA1111111111111111',
+          ownerAddress: '7fH9kDeployerEOAOwnerA111111111111111111111',
+          accountKind: 'eoa_wallet',
           amountUi: 3_420_000_000,
           pctOfSupply: 34.2,
-          label: 'Creator / Insider Wallet #1',
+          label: 'EOA Whale / Deployer #1',
           isLikelyPoolOrVault: false,
         },
         {
           rank: 2,
           address: '8mK2pInsiderSniperClusterB22222222222222222',
+          ownerAddress: '8mK2pInsiderEOAOwnerB2222222222222222222222',
+          accountKind: 'eoa_wallet',
           amountUi: 1_960_000_000,
           pctOfSupply: 19.6,
-          label: 'Bundled Sniper #2',
+          label: 'EOA Bundled Sniper #2',
           isLikelyPoolOrVault: false,
         },
         {
           rank: 3,
           address: '3vR8zInsiderSniperClusterC33333333333333333',
+          ownerAddress: '3vR8zInsiderEOAOwnerC3333333333333333333333',
+          accountKind: 'eoa_wallet',
           amountUi: 1_240_000_000,
           pctOfSupply: 12.4,
-          label: 'Bundled Sniper #3',
+          label: 'EOA Bundled Sniper #3',
           isLikelyPoolOrVault: false,
         },
         {
           rank: 4,
           address: '5nT4qInsiderSniperClusterD44444444444444444',
+          ownerAddress: '5nT4qInsiderEOAOwnerD4444444444444444444444',
+          accountKind: 'eoa_wallet',
           amountUi: 710_000_000,
           pctOfSupply: 7.1,
-          label: 'Insider Wallet #4',
+          label: 'EOA Insider Wallet #4',
           isLikelyPoolOrVault: false,
         },
         {
           rank: 5,
           address: '2wQ7xInsiderSniperClusterE55555555555555555',
+          ownerAddress: '2wQ7xInsiderEOAOwnerE5555555555555555555555',
+          accountKind: 'eoa_wallet',
           amountUi: 510_000_000,
           pctOfSupply: 5.1,
-          label: 'Insider Wallet #5',
+          label: 'EOA Insider Wallet #5',
           isLikelyPoolOrVault: false,
         },
         {
           rank: 6,
-          address: '5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1',
+          address: '9vL3pRaydiumVaultTokenAcct66666666666666666',
+          ownerAddress: '5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1',
+          accountKind: 'dex_pool_vault',
           amountUi: 420_000_000,
           pctOfSupply: 4.2,
-          label: 'Raydium LP Pool Vault',
+          label: 'Raydium V4 Pool Vault (PDA)',
           isLikelyPoolOrVault: true,
         },
       ],
@@ -154,25 +190,31 @@ export function buildAdversarialRiskFixture(): Omit<
           code: 'MINT_AUTH_ACTIVE',
           severity: 'critical',
           label: 'Mint Authority ACTIVE',
-          detail: 'Deployer can mint unlimited new tokens and dilute LP to zero.',
+          detail: 'Deployer can mint unlimited supply and drain DEX liquidity.',
         },
         {
           code: 'FREEZE_AUTH_ACTIVE',
           severity: 'critical',
           label: 'Freeze Authority ACTIVE (Honeypot Alert)',
-          detail: 'Authority can freeze buyer token accounts — classic honeypot mechanism (3,840 buys vs only 142 sells).',
+          detail: 'Deployer can freeze buyer token accounts (3,840 buys vs 142 sells — 96.4% buy asymmetry).',
+        },
+        {
+          code: 'TOKEN2022_PERM_DELEGATE',
+          severity: 'critical',
+          label: 'Token-2022 Permanent Delegate ACTIVE',
+          detail: 'Permanent delegate key can transfer or burn tokens from ANY holder wallet without approval.',
+        },
+        {
+          code: 'TOKEN2022_HIGH_TAX',
+          severity: 'critical',
+          label: 'Token-2022 Transfer Fee: 25.00% (2500 bps)',
+          detail: 'Confiscatory 25% transfer tax configured in Token-2022 transferFeeConfig extension.',
         },
         {
           code: 'INSIDER_CONCENTRATION',
           severity: 'critical',
-          label: 'Top-10 Non-LP Concentration 78.4%',
-          detail: 'Top 5 non-pool wallets control 78.4% of total supply.',
-        },
-        {
-          code: 'THIN_LIQUIDITY_WASH',
-          severity: 'warn',
-          label: 'Abnormal Vol/Liquidity Ratio (95.9x)',
-          detail: '$1.42M 24h volume on only $14.8K liquidity indicates artificial wash volume or imminent LP pull.',
+          label: 'Top-10 Non-Vault EOA Concentration 78.4%',
+          detail: 'Top 5 EOA wallets control 78.4% of supply (excluding Raydium V4 LP vault).',
         },
       ],
     },
@@ -184,9 +226,9 @@ export function buildAdversarialRiskFixture(): Omit<
         birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/token_overview',
         providerUsed: 'verified-snapshot',
         cached: false,
-        durationMs: 12,
-        requestArgs: { address: 'RugSim9999999999999999999999999999999999999', chain: 'solana' },
-        responsePreview: { symbol: 'RUGSIM', price: 0.000384, liquidity: 14800, volume24h: 1420000 },
+        durationMs: 4,
+        requestArgs: { address: ADVERSARIAL_MINT, chain: 'solana' },
+        responsePreview: { symbol: 'RUGSIM', priceUsd: 0.000384, liquidityUsd: 14800, volume24hUsd: 1420000 },
       },
       {
         id: 'trace-rugsim-2',
@@ -194,13 +236,34 @@ export function buildAdversarialRiskFixture(): Omit<
         birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/token_security',
         providerUsed: 'verified-snapshot',
         cached: false,
-        durationMs: 9,
-        requestArgs: { address: 'RugSim9999999999999999999999999999999999999', chain: 'solana' },
+        durationMs: 5,
+        requestArgs: { address: ADVERSARIAL_MINT, chain: 'solana' },
         responsePreview: {
           mintAuthority: 'ACTIVE',
           freezeAuthority: 'ACTIVE',
-          top10NonVaultPct: 78.4,
+          permanentDelegate: 'ACTIVE',
+          transferFeeBps: 2500,
         },
+      },
+      {
+        id: 'trace-rugsim-3',
+        toolName: 'birdeye_holder_distribution',
+        birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /holder/v1/distribution',
+        providerUsed: 'verified-snapshot',
+        cached: false,
+        durationMs: 4,
+        requestArgs: { address: ADVERSARIAL_MINT, top_n: 10 },
+        responsePreview: { top10HolderPct: 82.6, top10NonVaultPct: 78.4, accountsAnalyzed: 6 },
+      },
+      {
+        id: 'trace-rugsim-4',
+        toolName: 'birdeye_ohlcv',
+        birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/v3/ohlcv',
+        providerUsed: 'verified-snapshot',
+        cached: false,
+        durationMs: 2,
+        requestArgs: { address: ADVERSARIAL_MINT, type: '1H', bars: 24 },
+        responsePreview: { bars: 24, open24h: points[0]?.open, latestClose: points[23]?.close },
       },
     ],
   };

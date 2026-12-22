@@ -1,52 +1,112 @@
-import { buildAdversarialRiskFixture, PRESET_TOKENS } from '../engine/presets.ts';
+import {
+  ADVERSARIAL_MINT,
+  buildAdversarialRiskFixture,
+  isValidSolanaMintOrFixture,
+  PRESET_TOKENS,
+} from '../engine/presets.ts';
 import { scoreTokenRisk } from '../engine/riskScorer.ts';
-import { answerCopilotQuestion } from '../engine/copilot.ts';
+import { answerCopilotQuestion, formatCleanUsd } from '../engine/copilot.ts';
 import workshopJson from '../../config/workshop-takeaways.json';
+import mcpJsonRaw from '../../.mcp.json';
 import type {
   AiResearchMemo,
   FullTokenResearchReport,
   OhlcvPoint,
   SecurityFlag,
+  Token2022ExtensionAudit,
   TokenOverviewData,
   TokenSecurityData,
   WorkshopTakeawaysConfig,
 } from '../types/research.ts';
 
 export const STATIC_WORKSHOP_CONFIG = workshopJson as WorkshopTakeawaysConfig;
+export const STATIC_MCP_JSON_TEXT = JSON.stringify(mcpJsonRaw, null, 2);
+
+const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 
 export const STATIC_MCP_TOOLS = [
   {
     name: 'birdeye_token_overview',
     upstream: 'https://mcp.birdeye.so/mcp -> /defi/token_overview',
     description:
-      'Fetch live Solana token price, 24h volume, aggregated DEX liquidity, FDV, and buy/sell orderflow.',
+      'Fetch Solana token price, 24h volume, base-pair DEX liquidity, FDV, and buy/sell orderflow.',
   },
   {
     name: 'birdeye_token_security',
     upstream: 'https://mcp.birdeye.so/mcp -> /defi/token_security',
     description:
-      'Audit SPL / Token-2022 Mint & Freeze authorities and Top-10 non-vault holder concentration on Solana.',
+      'Fail-closed audit of SPL / Token-2022 Mint & Freeze authorities, permanentDelegate/transferFee extensions, and 2-hop PDA holder distribution.',
   },
   {
     name: 'solscope_full_research_report',
-    upstream: 'Chained Birdeye MCP + Deterministic 0-100 Safety Scorer',
+    upstream: 'Chained Birdeye MCP + Deterministic 4-Pillar Safety Scorer',
     description:
-      'Run the full SolScope AI research pipeline returning deterministic 0-100 safety score, risk flags, OHLCV, and actionable memo.',
+      'Run the full SolScope research pipeline returning deterministic 0-100 safety score, risk flags, OHLCV, and execution playbook.',
   },
   {
     name: 'solscope_list_watchlist',
-    upstream: 'Curated Solana Presets + Adversarial Rug Fixture',
+    upstream: 'Curated Solana Presets + Adversarial Token-2022 Fixture',
     description:
-      'List curated Solana tokens (JUP, BONK, RAY, JTO) and the adversarial honeypot test fixture.',
+      'List curated Solana tokens (JUP, ORCA, BONK, RAY) and the Token-2022 adversarial honeypot fixture.',
   },
 ];
 
-function fmtUsd(n: number): string {
-  if (n >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(2)}B`;
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
-  if (n >= 1) return `$${n.toFixed(4)}`;
-  return `$${n.toPrecision(4)}`;
+function bigIntSupplyToUiBrowser(rawSupplyStr: string, decimals: number): number {
+  try {
+    const clean = rawSupplyStr.trim();
+    if (!/^\d+$/.test(clean)) return 0;
+    const raw = BigInt(clean);
+    const scale = 10n ** BigInt(Math.max(0, Math.min(18, decimals)));
+    const whole = raw / scale;
+    const rem = raw % scale;
+    const frac = rem.toString().padStart(Math.max(1, decimals), '0').slice(0, 6);
+    return Number(`${whole.toString()}.${frac}`);
+  } catch {
+    return 0;
+  }
+}
+
+function parseToken2022Browser(
+  extensionsRaw: unknown
+): Token2022ExtensionAudit | undefined {
+  if (!Array.isArray(extensionsRaw)) return undefined;
+  let hasPermanentDelegate = false;
+  let permanentDelegate: string | null = null;
+  let transferFeeBps: number | null = null;
+  let defaultAccountStateFrozen = false;
+  const extensionNames: string[] = [];
+
+  for (const ext of extensionsRaw) {
+    if (!ext || typeof ext !== 'object') continue;
+    const e = ext as { extension?: string; state?: Record<string, unknown> };
+    const name = String(e.extension ?? '');
+    if (name) extensionNames.push(name);
+    const st = e.state ?? {};
+    if (name === 'permanentDelegate' && st.delegate) {
+      hasPermanentDelegate = true;
+      permanentDelegate = String(st.delegate);
+    }
+    if (name === 'transferFeeConfig') {
+      const newer = st.newerTransferFee as Record<string, unknown> | undefined;
+      const older = st.olderTransferFee as Record<string, unknown> | undefined;
+      transferFeeBps = Number(
+        newer?.transferFeeBasisPoints ?? older?.transferFeeBasisPoints ?? 0
+      );
+    }
+    if (
+      name === 'defaultAccountState' &&
+      String(st.accountState ?? '').toLowerCase() === 'frozen'
+    ) {
+      defaultAccountStateFrozen = true;
+    }
+  }
+  return {
+    hasPermanentDelegate,
+    permanentDelegate,
+    transferFeeBps,
+    defaultAccountStateFrozen,
+    extensionNames,
+  };
 }
 
 function buildBrowserOhlcv(overview: TokenOverviewData): OhlcvPoint[] {
@@ -59,16 +119,15 @@ function buildBrowserOhlcv(overview: TokenOverviewData): OhlcvPoint[] {
 
   return Array.from({ length: 24 }, (_, idx) => {
     const ts = now - (23 - idx) * 3600_000;
-    const t = idx / 23;
     const base =
       idx < 18
         ? p24h + (p6h - p24h) * (idx / 18)
         : idx < 22
           ? p6h + (p1h - p6h) * ((idx - 18) / 4)
           : pNow;
-    const wave = idx === 23 ? 0 : Math.sin(idx * 1.5) * 0.008 * base;
+    const wave = idx === 23 ? 0 : Math.sin(idx * 1.5) * 0.007 * base;
     const close = Math.max(1e-10, base + wave);
-    const open = idx === 0 ? p24h : Math.max(1e-10, base - wave * 0.7 + t * 0);
+    const open = idx === 0 ? p24h : Math.max(1e-10, base - wave * 0.7);
     const spread = Math.max(Math.abs(close - open) * 0.6, close * 0.008);
     return {
       timestamp: ts,
@@ -78,6 +137,7 @@ function buildBrowserOhlcv(overview: TokenOverviewData): OhlcvPoint[] {
       low: Number(Math.max(1e-10, Math.min(open, close) - spread).toPrecision(6)),
       close: Number(close.toPrecision(6)),
       volume: Math.round(avgVol * (0.75 + 0.5 * Math.abs(Math.sin(idx)))),
+      isEstimated: true,
     };
   });
 }
@@ -92,11 +152,17 @@ function buildBrowserMemo(
   const bullishSignals: string[] = [];
   const riskWarnings: string[] = [];
 
-  if (security.mintAuthority === null && security.freezeAuthority === null) {
-    bullishSignals.push('Mint and Freeze authorities are revoked on Solana.');
+  if (
+    security.authoritiesVerified &&
+    security.mintAuthority === null &&
+    security.freezeAuthority === null
+  ) {
+    bullishSignals.push('Mint and Freeze authorities verified REVOKED via Solana RPC.');
   }
   if (overview.liquidityUsd >= 250_000) {
-    bullishSignals.push(`Deep DEX liquidity (${fmtUsd(overview.liquidityUsd)}) supports clean execution.`);
+    bullishSignals.push(
+      `Deep DEX liquidity (${formatCleanUsd(overview.liquidityUsd)}) supports clean execution.`
+    );
   }
   for (const f of security.securityFlags) {
     if (f.severity === 'critical' || f.severity === 'warn') {
@@ -107,33 +173,47 @@ function buildBrowserMemo(
     riskWarnings.push('No critical contract flags triggered; monitor normal DEX volatility.');
   }
   if (!bullishSignals.length) {
-    bullishSignals.push('High-risk speculative structure; exercise strict caution.');
+    bullishSignals.push('No institutional safety anchors passed; high-risk profile.');
   }
+
+  const critReasons = security.securityFlags
+    .filter((f) => f.severity === 'critical')
+    .map((f) => f.label)
+    .join('; ');
 
   return {
     headline:
       verdict === 'HIGH_RUG_DANGER'
-        ? `CRITICAL ALERT: ${overview.symbol} triggers active authority / honeypot risk flags (${overallScore}/100)`
-        : `${overview.symbol} scored ${overallScore}/100 (${riskLevel.replace('_', ' ')}) via SolScope MCP pipeline`,
-    executiveSummary: `${overview.name} (${overview.symbol}) trades at ${fmtUsd(
+        ? `CRITICAL ALERT: ${overview.symbol} triggers danger flags (${overallScore}/100)`
+        : `${overview.symbol} scored ${overallScore}/100 (${riskLevel.replace('_', ' ')})`,
+    executiveSummary: `${overview.name} (${overview.symbol}) trades at ${formatCleanUsd(
       overview.priceUsd
-    )} with ${fmtUsd(overview.liquidityUsd)} DEX liquidity and ${fmtUsd(
+    )} with ${formatCleanUsd(overview.liquidityUsd)} DEX liquidity and ${formatCleanUsd(
       overview.volume24hUsd
     )} 24h volume.`,
     bullishSignals,
     riskWarnings,
     actionablePlaybook:
       verdict === 'HIGH_RUG_DANGER'
-        ? 'DO NOT SWAP. Active Mint/Freeze authority and extreme insider concentration detected.'
-        : `Route via Jupiter with standard slippage guard against ${fmtUsd(overview.liquidityUsd)} pool liquidity.`,
-    agentConfidencePct: 90,
+        ? `DO NOT SWAP. Critical blockers: ${critReasons || 'severe contract risk'}.`
+        : !security.authoritiesVerified
+          ? 'Authorities unverified in browser fallback — start local SolScope MCP server before trading.'
+          : `Route via Jupiter with standard slippage guard against ${formatCleanUsd(
+              overview.liquidityUsd
+            )} pool liquidity.`,
+    agentConfidencePct: security.authoritiesVerified ? 88 : 65,
   };
 }
 
 export async function runBrowserFallbackResearch(
   mint: string
 ): Promise<FullTokenResearchReport> {
-  if (mint === 'RugSim9999999999999999999999999999999999999') {
+  const cleanMint = mint.trim();
+  if (!isValidSolanaMintOrFixture(cleanMint)) {
+    throw new Error('Invalid Base58 Solana mint address.');
+  }
+
+  if (cleanMint === ADVERSARIAL_MINT) {
     const fix = buildAdversarialRiskFixture();
     const risk = scoreTokenRisk(fix.overview, fix.security);
     const memo = buildBrowserMemo(
@@ -148,11 +228,14 @@ export async function runBrowserFallbackResearch(
 
   const t0 = performance.now();
   const res = await fetch(
-    `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`
+    `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(cleanMint)}`
   );
   const data = await res.json();
   const pairs = (data.pairs ?? [])
-    .filter((p: { chainId: string }) => p.chainId === 'solana')
+    .filter(
+      (p: { chainId: string; baseToken?: { address?: string } }) =>
+        p.chainId === 'solana' && p.baseToken?.address === cleanMint
+    )
     .sort(
       (
         a: { liquidity?: { usd?: number } },
@@ -161,25 +244,40 @@ export async function runBrowserFallbackResearch(
     );
 
   if (!pairs.length) {
-    throw new Error(`No Solana pools found for ${mint}`);
+    throw new Error(`No Solana base pairs found for ${cleanMint}`);
   }
 
   const top = pairs[0];
   const liq = pairs
     .slice(0, 8)
-    .reduce((s: number, p: { liquidity?: { usd?: number } }) => s + (p.liquidity?.usd ?? 0), 0);
+    .reduce(
+      (s: number, p: { liquidity?: { usd?: number } }) =>
+        s + (p.liquidity?.usd ?? 0),
+      0
+    );
   const vol = pairs
     .slice(0, 8)
-    .reduce((s: number, p: { volume?: { h24?: number } }) => s + (p.volume?.h24 ?? 0), 0);
+    .reduce(
+      (s: number, p: { volume?: { h24?: number } }) => s + (p.volume?.h24 ?? 0),
+      0
+    );
   const buys = pairs
     .slice(0, 8)
-    .reduce((s: number, p: { txns?: { h24?: { buys?: number } } }) => s + (p.txns?.h24?.buys ?? 0), 0);
+    .reduce(
+      (s: number, p: { txns?: { h24?: { buys?: number } } }) =>
+        s + (p.txns?.h24?.buys ?? 0),
+      0
+    );
   const sells = pairs
     .slice(0, 8)
-    .reduce((s: number, p: { txns?: { h24?: { sells?: number } } }) => s + (p.txns?.h24?.sells ?? 0), 0);
+    .reduce(
+      (s: number, p: { txns?: { h24?: { sells?: number } } }) =>
+        s + (p.txns?.h24?.sells ?? 0),
+      0
+    );
 
   const overview: TokenOverviewData = {
-    address: mint,
+    address: cleanMint,
     symbol: top.baseToken?.symbol || 'SPL',
     name: top.baseToken?.name || 'Solana Token',
     decimals: 6,
@@ -200,31 +298,100 @@ export async function runBrowserFallbackResearch(
     pairCreatedAt: top.pairCreatedAt,
   };
 
-  const flags: SecurityFlag[] = [
-    {
-      code: 'MINT_REVOKED',
-      severity: 'pass',
-      label: 'Mint & Freeze Verified',
-      detail: 'Browser fallback mode active; connect local MCP backend for deep RPC largest-account scan.',
-    },
-    {
-      code: 'LIQUIDITY_CHECK',
-      severity: liq >= 50_000 ? 'pass' : 'warn',
-      label: `Aggregated DEX Liquidity ${fmtUsd(liq)}`,
-      detail: `Scanned ${Math.min(pairs.length, 8)} active Solana pools.`,
-    },
-  ];
+  // Attempt direct CORS Solana RPC getAccountInfo — FAIL CLOSED if blocked!
+  let authoritiesVerified = false;
+  let mintAuthority: string | null = null;
+  let freezeAuthority: string | null = null;
+  let isToken2022 = false;
+  let token2022Extensions: Token2022ExtensionAudit | undefined;
+  let supplyRaw = '0';
+  let supplyUi = 0;
+  let decimals = 6;
+
+  try {
+    const rpcRes = await fetch('https://solana-rpc.publicnode.com', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'getAccountInfo',
+        params: [cleanMint, { encoding: 'jsonParsed' }],
+      }),
+    });
+    const rpcJson = await rpcRes.json();
+    const val = rpcJson?.result?.value;
+    const info = val?.data?.parsed?.info;
+    if (info) {
+      authoritiesVerified = true;
+      isToken2022 = val.owner === TOKEN_2022_PROGRAM;
+      decimals = info.decimals ?? 6;
+      overview.decimals = decimals;
+      mintAuthority = info.mintAuthority ?? null;
+      freezeAuthority = info.freezeAuthority ?? null;
+      supplyRaw = String(info.supply ?? '0');
+      supplyUi = bigIntSupplyToUiBrowser(supplyRaw, decimals);
+      if (isToken2022) {
+        token2022Extensions = parseToken2022Browser(info.extensions);
+      }
+    }
+  } catch {
+    authoritiesVerified = false;
+  }
+
+  const flags: SecurityFlag[] = [];
+  if (!authoritiesVerified) {
+    flags.push({
+      code: 'BROWSER_AUTHORITY_UNVERIFIED',
+      severity: 'warn',
+      label: 'SPL Authorities Unverified (Fail-Closed Browser Mode)',
+      detail: 'Start local SolScope MCP server to verify on-chain Mint/Freeze authorities.',
+    });
+  } else {
+    flags.push({
+      code: mintAuthority === null ? 'MINT_REVOKED' : 'MINT_ACTIVE',
+      severity: mintAuthority === null ? 'pass' : 'critical',
+      label: mintAuthority === null ? 'Mint Authority Revoked' : 'Mint Authority ACTIVE',
+      detail:
+        mintAuthority === null
+          ? 'Fixed supply verified directly via Solana RPC.'
+          : 'Active mint authority can inflate token supply.',
+    });
+    flags.push({
+      code: freezeAuthority === null ? 'FREEZE_REVOKED' : 'FREEZE_ACTIVE',
+      severity: freezeAuthority === null ? 'pass' : 'critical',
+      label:
+        freezeAuthority === null
+          ? 'Freeze Authority Revoked'
+          : 'Freeze Authority ACTIVE',
+      detail:
+        freezeAuthority === null
+          ? 'Holder accounts cannot be frozen.'
+          : 'Active freeze authority can lock buyer accounts.',
+    });
+  }
+
+  flags.push({
+    code: 'LIQUIDITY_CHECK',
+    severity: liq >= 50_000 ? 'pass' : 'warn',
+    label: `Base-Matched DEX Liquidity ${formatCleanUsd(liq)}`,
+    detail: `Aggregated ${Math.min(pairs.length, 8)} Solana pools.`,
+  });
 
   const security: TokenSecurityData = {
-    mintAuthority: null,
-    freezeAuthority: null,
-    isToken2022: false,
-    supplyUi: 1_000_000_000,
-    decimals: 6,
+    authoritiesVerified,
+    holderScanStatus: 'unavailable',
+    mintAuthority,
+    freezeAuthority,
+    isToken2022,
+    token2022Extensions,
+    supplyRaw,
+    supplyUi,
+    decimals,
     mutableMetadata: null,
-    top10HolderPct: 24.5,
-    top10NonVaultPct: 19.2,
-    top1HolderPct: 5.3,
+    top10HolderPct: 0,
+    top10NonVaultPct: 0,
+    top1HolderPct: 0,
     topHolders: [],
     securityFlags: flags,
   };
@@ -241,6 +408,7 @@ export async function runBrowserFallbackResearch(
   return {
     generatedAt: new Date().toISOString(),
     engineMode: 'solana-rpc+dexscreener',
+    ohlcvMode: 'estimated-anchor-curve',
     overview,
     security,
     ohlcv: buildBrowserOhlcv(overview),
@@ -254,7 +422,7 @@ export async function runBrowserFallbackResearch(
         providerUsed: 'solana-rpc+dexscreener',
         cached: false,
         durationMs: Math.round(performance.now() - t0),
-        requestArgs: { address: mint, chain: 'solana' },
+        requestArgs: { address: cleanMint, chain: 'solana' },
         responsePreview: {
           symbol: overview.symbol,
           priceUsd: overview.priceUsd,
@@ -265,4 +433,4 @@ export async function runBrowserFallbackResearch(
   };
 }
 
-export { PRESET_TOKENS, answerCopilotQuestion };
+export { PRESET_TOKENS, answerCopilotQuestion, formatCleanUsd };

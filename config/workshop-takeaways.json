@@ -7,13 +7,13 @@
   "githubUsername": "xh1994",
   "birdeyeMcpEndpoint": "https://mcp.birdeye.so/mcp",
   "keyTakeaways": [
-    "Chained Birdeye MCP tools (token_overview + token_security + ohlcv + holder_distribution) into deterministic pre-scored context before LLM synthesis to eliminate decimal & authority hallucinations.",
-    "Added a zero-key Solana Mainnet RPC + DexScreener hybrid fallback and TTL cache so the research agent stays resilient under Birdeye free-tier CU/RPS rate limits.",
-    "Normalized SPL Token & Token-2022 Mint/Freeze authority states alongside Top-10 holder concentration (excluding LP vaults) into an explainable 0-100 Safety Radar."
+    "Pre-score SPL authorities and Token-2022 extensions (permanentDelegate, transferFeeConfig) deterministically with BigInt math before LLM synthesis to eliminate hallucinations.",
+    "Fail closed when Solana RPC authority lookups time out — never default missing RPC responses to null (REVOKED/SAFE).",
+    "Use two-hop getMultipleAccounts owner inspection to separate real DEX/Program PDA vaults from EOA whale wallets, paired with a 60s LRU burst cache."
   ],
   "blockerStory": {
-    "stuckOn": "Feeding raw MCP JSON directly to an LLM caused decimal miscalculations and missed active SPL Freeze Authorities, while parallel MCP tool bursts hit API rate limits.",
-    "breakthrough": "Built a typed Dual-Engine MCP Adapter with LRU caching + deterministic 5-factor risk scoring before generating the AI investment & security memo."
+    "stuckOn": "Raw MCP JSON caused BigInt supply precision loss and missed Token-2022 permanentDelegate/transfer-fee traps; meanwhile public Solana RPCs returned HTTP 429 on mega-mint getTokenLargestAccounts and failed open when unreachable.",
+    "breakthrough": "Engineered a Fail-Closed Dual-Engine MCP Adapter (Birdeye MCP + Multi-RPC Failover) with BigInt supply parsing, Token-2022 extension auditing, 2-hop PDA vault detection, and deterministic 4-pillar risk scoring."
   },
-  "customLiveNote": "Aligned with Birdeye MCP remote specification (mcp.birdeye.so/mcp) and Solana x-chain tool schemas."
+  "liveStreamObservation": "Built for Superteam Vietnam's Birdeye MCP Server Live Build — connecting mcp.birdeye.so/mcp with deterministic on-chain Solana safety guardrails."
 }

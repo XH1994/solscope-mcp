@@ -1,6 +1,7 @@
 import { fetchTokenResearchBundle } from './birdeyeAdapter.ts';
 import { scoreTokenRisk } from './riskScorer.ts';
-export { answerCopilotQuestion } from './copilot.ts';
+import { formatCleanUsd } from './copilot.ts';
+export { answerCopilotQuestion, formatCleanUsd } from './copilot.ts';
 import type {
   AiResearchMemo,
   FullTokenResearchReport,
@@ -9,15 +10,7 @@ import type {
   TokenSecurityData,
 } from '../types/research.ts';
 
-function fmtUsd(n: number): string {
-  if (n >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(2)}B`;
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
-  if (n >= 1) return `$${n.toFixed(4)}`;
-  return `$${n.toPrecision(4)}`;
-}
-
-function synthesizeMemo(
+export function synthesizeMemo(
   overview: TokenOverviewData,
   security: TokenSecurityData,
   risk: RiskBreakdown
@@ -25,26 +18,33 @@ function synthesizeMemo(
   const bullishSignals: string[] = [];
   const riskWarnings: string[] = [];
 
-  if (security.mintAuthority === null && security.freezeAuthority === null) {
+  if (
+    security.authoritiesVerified &&
+    security.mintAuthority === null &&
+    security.freezeAuthority === null
+  ) {
     bullishSignals.push(
       'Both SPL Mint and Freeze authorities are permanently revoked on-chain.'
     );
   }
   if (overview.liquidityUsd >= 250_000) {
     bullishSignals.push(
-      `Deep aggregated DEX liquidity (${fmtUsd(overview.liquidityUsd)}) supports low-slippage execution.`
+      `Deep aggregated DEX liquidity (${formatCleanUsd(overview.liquidityUsd)}) supports low-slippage execution.`
     );
   }
-  if (security.top10NonVaultPct > 0 && security.top10NonVaultPct <= 35) {
+  if (
+    security.holderScanStatus === 'verified' &&
+    security.top10NonVaultPct <= 35
+  ) {
     bullishSignals.push(
-      `Balanced holder dispersion: top non-vault wallets hold ${security.top10NonVaultPct.toFixed(1)}% of supply.`
+      `Balanced holder dispersion: top non-vault EOAs hold ${security.top10NonVaultPct.toFixed(1)}% of supply.`
     );
   }
   const totalTx = overview.txns24hBuys + overview.txns24hSells;
   const buyShare = totalTx > 0 ? overview.txns24hBuys / totalTx : 0.5;
   if (totalTx >= 500 && buyShare >= 0.25 && buyShare <= 0.85) {
     bullishSignals.push(
-      `Active two-sided market flow with ${totalTx.toLocaleString()} swaps (${fmtUsd(
+      `Active two-sided market flow with ${totalTx.toLocaleString()} swaps (${formatCleanUsd(
         overview.volume24hUsd
       )} 24h volume).`
     );
@@ -73,35 +73,42 @@ function synthesizeMemo(
   }
   if (bullishSignals.length === 0) {
     bullishSignals.push(
-      'High-volatility speculative structure; no institutional safety anchors passed.'
+      'No institutional safety anchors passed; high-risk speculative profile.'
     );
   }
 
+  const criticalLabels = security.securityFlags
+    .filter((f) => f.severity === 'critical')
+    .map((f) => f.label);
+
   const verdictHeadlineMap: Record<RiskBreakdown['verdict'], string> = {
     STRONG_FUNDAMENTALS: `${overview.symbol} passes on-chain authority & liquidity checks (${risk.overallScore}/100 Safety Score)`,
-    WATCHLIST_CANDIDATE: `${overview.symbol} shows viable market liquidity with moderate concentration notes (${risk.overallScore}/100)`,
-    SPECULATIVE_CAUTION: `${overview.symbol} exhibits elevated concentration or thin pool depth (${risk.overallScore}/100) — size strictly`,
-    HIGH_RUG_DANGER: `CRITICAL ALERT: ${overview.symbol} triggers active authority / honeypot risk flags (${risk.overallScore}/100)`,
+    WATCHLIST_CANDIDATE: `${overview.symbol} shows viable liquidity with moderate or unindexed notes (${risk.overallScore}/100)`,
+    SPECULATIVE_CAUTION: `${overview.symbol} exhibits elevated risk or unverified state (${risk.overallScore}/100) — size strictly`,
+    HIGH_RUG_DANGER: `CRITICAL ALERT: ${overview.symbol} triggers ${criticalLabels.length || 1} critical contract/market danger flags (${risk.overallScore}/100)`,
   };
+
+  const dangerReasons =
+    criticalLabels.length > 0
+      ? criticalLabels.slice(0, 3).join('; ')
+      : 'severe contract, concentration, or liquidity risk';
 
   const playbookMap: Record<RiskBreakdown['verdict'], string> = {
-    STRONG_FUNDAMENTALS: `Suitable for standard Jupiter/Raydium routing. Monitor 1h volume expansion vs ${fmtUsd(
+    STRONG_FUNDAMENTALS: `Suitable for standard Jupiter/Raydium routing. Monitor 1h volume expansion vs ${formatCleanUsd(
       overview.liquidityUsd
-    )} pool depth and track top treasury wallet movements via Birdeye MCP.`,
-    WATCHLIST_CANDIDATE: `Keep on watchlist; use limit/TWAP orders to minimize slippage and set alerts on top-10 holder outflows.`,
+    )} pool depth and track whale movements via Birdeye MCP.`,
+    WATCHLIST_CANDIDATE: `Keep on watchlist; use limit/TWAP orders to minimize slippage and configure BIRDEYE_API_KEY for indexed whale monitoring.`,
     SPECULATIVE_CAUTION: `Cap exposure strictly (<0.5% portfolio); verify Token-2022 extensions and LP lock status before execution.`,
-    HIGH_RUG_DANGER: `DO NOT EXECUTE SWAPS. Active Mint/Freeze authority combined with ${security.top10NonVaultPct.toFixed(
-      1
-    )}% insider concentration indicates severe rug-pull / freeze danger.`,
+    HIGH_RUG_DANGER: `DO NOT EXECUTE SWAPS. Triggered critical blockers: ${dangerReasons}.`,
   };
 
-  const executiveSummary = `${overview.name} (${overview.symbol}) trades at ${fmtUsd(
+  const executiveSummary = `${overview.name} (${overview.symbol}) trades at ${formatCleanUsd(
     overview.priceUsd
   )} (${overview.priceChange24h >= 0 ? '+' : ''}${overview.priceChange24h.toFixed(
     2
-  )}% 24h) with ${fmtUsd(overview.liquidityUsd)} DEX liquidity and ${fmtUsd(
+  )}% 24h) with ${formatCleanUsd(overview.liquidityUsd)} DEX liquidity and ${formatCleanUsd(
     overview.marketCapUsd
-  )} market cap. Deterministic MCP security pre-scoring rated this mint ${
+  )} market cap. Deterministic 4-pillar pre-scoring rated this mint ${
     risk.overallScore
   }/100 (${risk.riskLevel.replace('_', ' ')}).`;
 
@@ -111,7 +118,12 @@ function synthesizeMemo(
     bullishSignals,
     riskWarnings,
     actionablePlaybook: playbookMap[risk.verdict],
-    agentConfidencePct: security.topHolders.length > 0 ? 94 : 86,
+    agentConfidencePct:
+      security.authoritiesVerified && security.holderScanStatus === 'verified'
+        ? 96
+        : security.authoritiesVerified
+          ? 89
+          : 68,
   };
 }
 
@@ -126,6 +138,7 @@ export async function runTokenResearchAgent(
   return {
     generatedAt: new Date().toISOString(),
     engineMode: bundle.engineMode,
+    ohlcvMode: bundle.ohlcvMode,
     overview: bundle.overview,
     security: bundle.security,
     ohlcv: bundle.ohlcv,
@@ -134,4 +147,3 @@ export async function runTokenResearchAgent(
     mcpTraces: bundle.mcpTraces,
   };
 }
-

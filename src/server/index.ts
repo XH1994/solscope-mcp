@@ -4,31 +4,67 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listTrendingPresets } from '../engine/birdeyeAdapter.ts';
+import { isValidSolanaMintOrFixture } from '../engine/presets.ts';
 import {
   answerCopilotQuestion,
   runTokenResearchAgent,
 } from '../engine/researchAgent.ts';
 import { getActiveProxyStatus } from '../engine/httpClient.ts';
-import { MCP_TOOL_CATALOG } from '../mcp/server.ts';
-import type { WorkshopTakeawaysConfig } from '../types/research.ts';
+import { MCP_TOOL_CATALOG, runMcpProtocolSelfTest } from '../mcp/server.ts';
+import type {
+  McpSelfTestResult,
+  WorkshopTakeawaysConfig,
+} from '../types/research.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const app = express();
-app.use(cors());
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (
+        !origin ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+      ) {
+        callback(null, true);
+      } else {
+        callback(new Error('CORS restricted to localhost'));
+      }
+    },
+  })
+);
 app.use(express.json());
 
 function readWorkshopConfig(): WorkshopTakeawaysConfig {
   const cfgPath = path.join(ROOT_DIR, 'config', 'workshop-takeaways.json');
-  const raw = fs.readFileSync(cfgPath, 'utf8');
-  return JSON.parse(raw) as WorkshopTakeawaysConfig;
+  return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as WorkshopTakeawaysConfig;
+}
+
+function readMcpJsonConfig(): string {
+  const mcpPath = path.join(ROOT_DIR, '.mcp.json');
+  return fs.readFileSync(mcpPath, 'utf8');
+}
+
+function readLiveAuditSnippet(): string {
+  const adapterSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'src', 'engine', 'birdeyeAdapter.ts'),
+    'utf8'
+  );
+  const scorerSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'src', 'engine', 'riskScorer.ts'),
+    'utf8'
+  );
+
+  const bigIntLines = adapterSrc.split(/\r?\n/).slice(57, 126).join('\n');
+  const capLines = scorerSrc.split(/\r?\n/).slice(127, 148).join('\n');
+  return `// Live Source: src/engine/birdeyeAdapter.ts (BigInt + Token-2022 Extensions)\n${bigIntLines}\n\n// Live Source: src/engine/riskScorer.ts (Fail-Closed Hard Caps)\n${capLines}`;
 }
 
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'SolScope MCP Research Engine',
+    service: 'SolScope MCP Research Engine v1.1',
     networkMode: getActiveProxyStatus(),
     birdeyeKeyConfigured: Boolean(process.env.BIRDEYE_API_KEY),
     birdeyeRemoteMcp: 'https://mcp.birdeye.so/mcp',
@@ -41,12 +77,33 @@ app.get('/api/presets', (_req, res) => {
     presets: listTrendingPresets(),
     mcpTools: MCP_TOOL_CATALOG,
     workshop: readWorkshopConfig(),
+    mcpJsonText: readMcpJsonConfig(),
   });
+});
+
+app.get('/api/mcp/selftest', async (_req, res) => {
+  try {
+    const protocolTest = await runMcpProtocolSelfTest();
+    const payload: McpSelfTestResult = {
+      ...protocolTest,
+      coreAuditCodeSnippet: readLiveAuditSnippet(),
+    };
+    res.json(payload);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: message });
+  }
 });
 
 app.get('/api/research/:mint', async (req, res) => {
   try {
-    const mint = req.params.mint;
+    const mint = req.params.mint.trim();
+    if (!isValidSolanaMintOrFixture(mint)) {
+      res.status(400).json({
+        error: 'Invalid Base58 Solana mint address (expected 32-44 Base58 chars).',
+      });
+      return;
+    }
     const headerKey = req.header('x-birdeye-key') || undefined;
     const report = await runTokenResearchAgent(mint, headerKey);
     res.json(report);
@@ -63,9 +120,17 @@ app.post('/api/copilot', async (req, res) => {
       res.status(400).json({ error: 'Both mint and question are required.' });
       return;
     }
+    if (!isValidSolanaMintOrFixture(mint)) {
+      res.status(400).json({ error: 'Invalid Base58 Solana mint address.' });
+      return;
+    }
     const report = await runTokenResearchAgent(mint);
     const answer = answerCopilotQuestion(report, question);
-    res.json({ answer, score: report.risk.overallScore, symbol: report.overview.symbol });
+    res.json({
+      answer,
+      score: report.risk.overallScore,
+      symbol: report.overview.symbol,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     res.status(400).json({ error: message });
