@@ -35,7 +35,7 @@ interface CacheEntry<T> {
 }
 
 const ttlCache = new Map<string, CacheEntry<unknown>>();
-const DEFAULT_TTL_MS = 180_000;
+const DEFAULT_TTL_MS = Number(process.env.SOLSCOPE_CACHE_TTL_MS || 60_000);
 
 function getCached<T>(key: string): T | null {
   const hit = ttlCache.get(key);
@@ -63,11 +63,13 @@ export function bigIntSupplyToUi(rawSupplyStr: string, decimals: number): number
   try {
     const clean = rawSupplyStr.trim();
     if (!/^\d+$/.test(clean)) return 0;
+    const safeDec = Math.max(0, Math.min(18, decimals));
     const raw = BigInt(clean);
-    const scale = 10n ** BigInt(Math.max(0, Math.min(18, decimals)));
+    const scale = 10n ** BigInt(safeDec);
     const whole = raw / scale;
     const rem = raw % scale;
-    const fracStr = rem.toString().padStart(Math.max(1, decimals), '0').slice(0, 6);
+    if (safeDec === 0) return Number(whole.toString());
+    const fracStr = rem.toString().padStart(safeDec, '0').slice(0, 6);
     return Number(`${whole.toString()}.${fracStr}`);
   } catch {
     return 0;
@@ -439,11 +441,13 @@ async function tryFetchBirdeyeSecurity(
     const d = resp?.data;
     if (!d) return null;
     const mintAuth =
-      d.mintable === true || d.ownerAddress
-        ? String(d.ownerAddress ?? 'ACTIVE_BIRDEYE_FLAG')
+      d.mintable === true ||
+      (typeof d.mintAuthority === 'string' && d.mintAuthority.length > 0)
+        ? String(d.mintAuthority ?? 'ACTIVE_BIRDEYE_FLAG')
         : null;
     const freezeAuth =
-      d.freezeable === true || d.freezeAuthority
+      d.freezeable === true ||
+      (typeof d.freezeAuthority === 'string' && d.freezeAuthority.length > 0)
         ? String(d.freezeAuthority ?? 'ACTIVE_BIRDEYE_FLAG')
         : null;
     return {
@@ -869,7 +873,7 @@ export async function fetchTokenResearchBundle(
   traces.push({
     id: `trace-holders-${Date.now()}`,
     toolName: 'birdeye_holder_distribution',
-    birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /holder/v1/distribution',
+    birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/v3/token/holder',
     providerUsed: bdsSec?.top10HolderPercent !== undefined ? 'birdeye-mcp' : 'solana-rpc+dexscreener',
     cached: false,
     durationMs: Date.now() - tHoldersStart,

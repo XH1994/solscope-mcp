@@ -138,7 +138,7 @@ async def synthesize_per_caption_wavs(
             for candidate_proxy in (None, proxy):
                 try:
                     comm = edge_tts.Communicate(
-                        spoken, voice, rate="+5%", proxy=candidate_proxy
+                        spoken, voice, rate="+10%", proxy=candidate_proxy
                     )
                     await comm.save(str(raw_mp3))
                     last_err = None
@@ -280,6 +280,14 @@ async def capture_all_frames(scenes: list[dict], base_url: str, frames_dir: Path
 
                 scroll_target = cap_obj.get("smooth_scroll_to")
                 start_scroll = await page.evaluate("window.scrollY") if scroll_target is not None else 0
+                code_scroll_bottom = cap_obj.get("smooth_code_scroll_bottom", False)
+                code_scroll_max = (
+                    await page.evaluate(
+                        "() => { const el = document.getElementById('live-audit-code-pre'); return el ? (el.scrollHeight - el.clientHeight) : 0; }"
+                    )
+                    if code_scroll_bottom
+                    else 0
+                )
 
                 await page.evaluate(CAPTION_INJECT_JS, display_text)
 
@@ -289,6 +297,14 @@ async def capture_all_frames(scenes: list[dict], base_url: str, frames_dir: Path
                         eased = 0.5 - 0.5 * math.cos(math.pi * t_norm)
                         cur_y = int(round(start_scroll + (scroll_target - start_scroll) * eased))
                         await page.evaluate(f"window.scrollTo(0, {cur_y})")
+
+                    if code_scroll_bottom and code_scroll_max > 0 and local_f <= 12:
+                        t_norm = local_f / 12.0
+                        eased = 0.5 - 0.5 * math.cos(math.pi * t_norm)
+                        cur_cy = int(round(code_scroll_max * eased))
+                        await page.evaluate(
+                            f"() => {{ const el = document.getElementById('live-audit-code-pre'); if (el) el.scrollTop = {cur_cy}; }}"
+                        )
 
                     frame_file = frames_dir / f"f_{global_frame_idx:05d}.jpg"
                     await page.screenshot(path=str(frame_file), type="jpeg", quality=92)
@@ -336,6 +352,7 @@ async def main() -> None:
     port = "4188"
     env = os.environ.copy()
     env["PORT"] = port
+    env["SOLSCOPE_CACHE_TTL_MS"] = "180000"
     node_exe = shutil.which("node") or "node"
     tsx_cli = str(ROOT_DIR / "node_modules" / "tsx" / "dist" / "cli.mjs")
     server_proc = subprocess.Popen(
@@ -350,6 +367,14 @@ async def main() -> None:
         base_url = f"http://127.0.0.1:{port}"
         if not wait_for_http(f"{base_url}/api/health", timeout_s=22.0):
             raise RuntimeError(f"Local SolScope server failed to start on port {port}")
+
+        # Pre-warm JUP cache & read exact live score + liquidity so caption numbers match the screen 100%!
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{base_url}/api/research/{JUP_MINT}", timeout=20) as jup_resp:
+            jup_live = json.loads(jup_resp.read().decode("utf-8"))
+        jup_score = int(jup_live["risk"]["overallScore"])
+        jup_liq_m = float(jup_live["overview"]["liquidityUsd"]) / 1_000_000.0
+        jup_liq_disp = f"${jup_liq_m:.2f}M" if jup_liq_m >= 1.0 else f"${jup_live['overview']['liquidityUsd'] / 1000.0:.0f}K"
 
         async def setup_scene1_jup(page):
             await page.evaluate("window.scrollTo(0, 0)")
@@ -403,8 +428,8 @@ async def main() -> None:
                         "spoken": "Hi Solana builders! For Superteam Vietnam's Winter Challenge, I built SolScope M C P alongside the Birdeye M C P Server workshop.",
                     },
                     {
-                        "display": "It audits real-time Solana tokens — scoring Jupiter 90/100 with revoked SPL Mint & Freeze authorities and $2.2M DEX liquidity.",
-                        "spoken": "It audits real-time Solana tokens, scoring Jupiter ninety out of one hundred, with revoked S P L Mint and Freeze authorities and over two million dollars in decentralized exchange liquidity.",
+                        "display": f"It audits real-time Solana tokens — scoring Jupiter {jup_score}/100 with revoked SPL Mint & Freeze authorities and {jup_liq_disp} DEX liquidity.",
+                        "spoken": f"It audits real-time Solana tokens, scoring Jupiter {jup_score} out of one hundred, with revoked S P L Mint and Freeze authorities and {jup_liq_m:.2f} million dollars in decentralized exchange liquidity.",
                         "on_start": cap1b_copilot,
                     },
                 ],
@@ -459,6 +484,7 @@ async def main() -> None:
                     {
                         "display": "If Solana RPC times out, SolScope never defaults authorities to null — it caps unverified tokens at 55/100 instead of failing open.",
                         "spoken": "If a Solana R P C node times out, SolScope never defaults authorities to null. It caps unverified tokens at fifty-five out of one hundred instead of failing open.",
+                        "smooth_code_scroll_bottom": True,
                     },
                 ],
             },
@@ -516,6 +542,10 @@ async def main() -> None:
         )
 
         final_dur = get_media_duration(ffmpeg_exe, OUTPUT_MP4)
+        if final_dur >= 119.0:
+            raise RuntimeError(
+                f"Video duration {final_dur:.2f}s exceeded 119.0s safety ceiling (must stay strictly < 120s)!"
+            )
         size_mb = OUTPUT_MP4.stat().st_size / (1024 * 1024)
         print(
             f"\n✅ V2 VIDEO READY: {OUTPUT_MP4} | Duration: {final_dur:.2f}s (<120s limit!) | Size: {size_mb:.2f} MB"

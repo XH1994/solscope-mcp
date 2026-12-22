@@ -35,18 +35,26 @@ export function scoreTokenRisk(
       authNotes.push('Standard SPL');
     } else {
       const ext = security.token2022Extensions;
+      let clean2022 = true;
       if (ext?.hasPermanentDelegate) {
         authScore = Math.max(0, authScore - 18);
         authNotes.push('PermDelegate ACTIVE');
-      } else if (ext?.defaultAccountStateFrozen) {
+        clean2022 = false;
+      }
+      if (ext?.defaultAccountStateFrozen) {
         authScore = Math.max(0, authScore - 15);
         authNotes.push('DefaultFrozen ACTIVE');
-      } else if (ext?.transferFeeBps && ext.transferFeeBps >= 1000) {
+        clean2022 = false;
+      }
+      if (ext?.transferFeeBps && ext.transferFeeBps >= 1000) {
         authScore = Math.max(0, authScore - 14);
         authNotes.push(`${(ext.transferFeeBps / 100).toFixed(0)}% Tax`);
+        clean2022 = false;
       } else if (ext?.transferFeeBps && ext.transferFeeBps > 0) {
         authNotes.push(`Token-2022 (${(ext.transferFeeBps / 100).toFixed(1)}% fee)`);
-      } else {
+        clean2022 = false;
+      }
+      if (clean2022) {
         authScore += 2;
         authNotes.push('Token-2022 Clean');
       }

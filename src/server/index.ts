@@ -56,9 +56,21 @@ function readLiveAuditSnippet(): string {
     'utf8'
   );
 
-  const bigIntLines = adapterSrc.split(/\r?\n/).slice(57, 126).join('\n');
-  const capLines = scorerSrc.split(/\r?\n/).slice(127, 148).join('\n');
-  return `// Live Source: src/engine/birdeyeAdapter.ts (BigInt + Token-2022 Extensions)\n${bigIntLines}\n\n// Live Source: src/engine/riskScorer.ts (Fail-Closed Hard Caps)\n${capLines}`;
+  const aStart = adapterSrc.indexOf('export function bigIntSupplyToUi');
+  const aEnd = adapterSrc.indexOf('interface DexScreenerPair');
+  const bigIntBlock =
+    aStart !== -1 && aEnd !== -1
+      ? adapterSrc.slice(aStart, aEnd).trim()
+      : adapterSrc.split(/\r?\n/).slice(57, 128).join('\n');
+
+  const sStart = scorerSrc.indexOf('// Deterministic Fail-Closed Hard Caps');
+  const sEnd = scorerSrc.indexOf("let riskLevel: RiskBreakdown['riskLevel']");
+  const capBlock =
+    sStart !== -1 && sEnd !== -1
+      ? scorerSrc.slice(sStart, sEnd).trim()
+      : scorerSrc.split(/\r?\n/).slice(130, 155).join('\n');
+
+  return `// Live Source: src/engine/birdeyeAdapter.ts (BigInt + Token-2022 Extensions)\n${bigIntBlock}\n\n// Live Source: src/engine/riskScorer.ts (Fail-Closed Hard Caps)\n${capBlock}`;
 }
 
 app.get('/api/health', (_req, res) => {

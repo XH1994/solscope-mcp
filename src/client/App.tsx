@@ -1318,6 +1318,7 @@ export const App: React.FC = () => {
               <span className="section-tag mono">LIVE REPO SOURCE</span>
             </div>
             <pre
+              id="live-audit-code-pre"
               className="code-pre mono"
               style={{ maxHeight: 470, overflowY: 'auto' }}
             >
@@ -1347,10 +1348,9 @@ export const App: React.FC = () => {
             <div className="learning-card">
               <h3>1. What Inspired This Build</h3>
               <p>
-                {workshop.liveStreamObservation} Pairing Birdeye&apos;s remote
-                MCP server ({workshop.birdeyeMcpEndpoint}) with deterministic
-                Solana contract guardrails stops agents and traders from
-                blindly swapping into unsafe SPL or Token-2022 mints.
+                {workshop.liveStreamObservation} Adding a visual, fail-closed
+                audit layer stops autonomous agents and traders from blindly
+                swapping into unsafe SPL or Token-2022 mints.
               </p>
             </div>
 

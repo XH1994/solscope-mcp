@@ -248,7 +248,7 @@ export function buildAdversarialRiskFixture(): Omit<
       {
         id: 'trace-rugsim-3',
         toolName: 'birdeye_holder_distribution',
-        birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /holder/v1/distribution',
+        birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/v3/token/holder',
         providerUsed: 'verified-snapshot',
         cached: false,
         durationMs: 4,
