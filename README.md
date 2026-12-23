@@ -1,6 +1,8 @@
 # SolScope MCP — Fail-Closed 6-Tool Solana Token Research & Token-2022 Risk Radar
 
 > Built by **Hugo Xie ([@XH1994_sol](https://x.com/XH1994_sol) · `github.com/xh1994`)** during **Superteam Vietnam — Build Station: Winter Challenge** (*Liveshop: Build an AI-Powered Token Research Agent with the Birdeye MCP Server* by **Tran Ba Dat**, Senior Backend Developer at Birdeye Data).
+>
+> **Live Interactive Demo:** https://xh1994.github.io/solscope-mcp/
 
 **SolScope MCP** implements **Tran Ba Dat's Slide 11 Token Research Playbook (*"Six tools: one finds the token, five answer"*)** while solving the #1 barrier for free-tier Solana builders: on Birdeye's free plan, **`get-defi-token_security`** and **`get-holder-v1-distribution`** are gated behind the paid **`Lite+`** tier. SolScope pairs Birdeye's Remote MCP Server (`https://mcp.birdeye.so/mcp`) with a **Fail-Closed Solana Mainnet RPC + DexScreener Dual-Engine Fallback**, unlocking SPL & Token-2022 contract security, exact `BigInt` supply math, and 2-hop PDA holder auditing at **`$0` cost** (and seamlessly upgrading when a Birdeye `Lite+` key is provided).
 
