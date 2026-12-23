@@ -14,14 +14,19 @@ export type HolderScanStatus =
   | 'rpc_throttled_large_mint'
   | 'unavailable';
 
+export type PlaybookToolName =
+  | 'get-defi-v3-search'
+  | 'get-defi-token_overview'
+  | 'get-defi-token_security'
+  | 'get-holder-v1-distribution'
+  | 'get-defi-v2-tokens-top_traders'
+  | 'get-defi-v3-ohlcv';
+
 export interface McpToolCallTrace {
   id: string;
-  toolName:
-    | 'birdeye_token_overview'
-    | 'birdeye_token_security'
-    | 'birdeye_ohlcv'
-    | 'birdeye_holder_distribution'
-    | 'birdeye_trending_tokens';
+  toolName: PlaybookToolName;
+  playbookQuestion: string;
+  litePlusUnlocked?: boolean;
   birdeyeEndpoint: string;
   providerUsed: DataProviderKind;
   cached: boolean;
@@ -161,6 +166,13 @@ export interface PresetTokenItem {
   category: 'DeFi' | 'Meme' | 'Infra' | 'RiskDemo';
 }
 
+export interface PlaybookToolMapping {
+  question: string;
+  tool: PlaybookToolName;
+  tier: 'Free' | 'Lite+ (Unlocked Free via Solana RPC)';
+  solscopeUpgrade: string;
+}
+
 export interface WorkshopTakeawaysConfig {
   program: string;
   sessionTitle: string;
@@ -175,6 +187,7 @@ export interface WorkshopTakeawaysConfig {
     breakthrough: string;
   };
   liveStreamObservation: string;
+  slide11Playbook: PlaybookToolMapping[];
 }
 
 export interface McpSelfTestResult {
@@ -183,6 +196,11 @@ export interface McpSelfTestResult {
   durationMs: number;
   serverName: string;
   registeredTools: string[];
+  searchCheck: {
+    query: string;
+    resolvedMint: string;
+    resolvedSymbol: string;
+  };
   liveCheck: {
     mint: string;
     symbol: string;

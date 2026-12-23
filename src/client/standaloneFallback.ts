@@ -26,28 +26,46 @@ const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 
 export const STATIC_MCP_TOOLS = [
   {
-    name: 'birdeye_token_overview',
-    upstream: 'https://mcp.birdeye.so/mcp -> /defi/token_overview',
+    name: 'get-defi-v3-search',
+    upstream: 'Q1: Which token? · /defi/v3/search',
     description:
-      'Fetch Solana token price, 24h volume, base-pair DEX liquidity, FDV, and buy/sell orderflow.',
+      'Resolve a Solana token symbol or name (e.g. JUP, BONK, ORCA) to its verified Base58 mint address.',
   },
   {
-    name: 'birdeye_token_security',
-    upstream: 'https://mcp.birdeye.so/mcp -> /defi/token_security',
+    name: 'get-defi-token_overview',
+    upstream: 'Q2: Is it alive? · /defi/token_overview',
     description:
-      'Fail-closed audit of SPL / Token-2022 Mint & Freeze authorities, permanentDelegate/transferFee extensions, and 2-hop PDA holder distribution.',
+      'Fetch live price, market cap, base-pair DEX liquidity, and 24h volume.',
+  },
+  {
+    name: 'get-defi-token_security',
+    upstream: 'Q3: Is it safe? · Lite+ Unlocked Free via Solana RPC',
+    description:
+      'Fail-closed SPL & Token-2022 Mint/Freeze authority, permanentDelegate, transferFeeConfig, and BigInt supply audit.',
+  },
+  {
+    name: 'get-holder-v1-distribution',
+    upstream: 'Q4: Who holds it? · Lite+ Unlocked Free via 2-Hop RPC',
+    description:
+      '2-hop getMultipleAccounts DEX/Program PDA vault vs EOA whale supply distribution.',
+  },
+  {
+    name: 'get-defi-v2-tokens-top_traders',
+    upstream: 'Q5: Who is buying? · /defi/v2/tokens/top_traders',
+    description:
+      'Analyze 24h buys vs sells orderflow split, >93% buy honeypot asymmetry, and Vol/Liquidity turnover.',
+  },
+  {
+    name: 'get-defi-v3-ohlcv',
+    upstream: 'Q6: How has price moved? · /defi/v3/ohlcv',
+    description:
+      'Return 24h hourly price & volume trend candles (Birdeye 1H or transparent zero-key anchor curve).',
   },
   {
     name: 'solscope_full_research_report',
-    upstream: 'Chained Birdeye MCP + Deterministic 4-Pillar Safety Scorer',
+    upstream: 'Scoped 6-Tool Orchestrator + Deterministic 0-100 Rubric',
     description:
-      'Run the full SolScope research pipeline returning deterministic 0-100 safety score, risk flags, OHLCV, and execution playbook.',
-  },
-  {
-    name: 'solscope_list_watchlist',
-    upstream: 'Curated Solana Presets + Adversarial Token-2022 Fixture',
-    description:
-      'List curated Solana tokens (JUP, ORCA, BONK, RAY) and the Token-2022 adversarial honeypot fixture.',
+      'Chain all 6 Playbook tools with a 60s burst cache into a fail-closed 0-100 safety radar & execution memo.',
   },
 ];
 
@@ -417,7 +435,8 @@ export async function runBrowserFallbackResearch(
     mcpTraces: [
       {
         id: 'browser-trace-1',
-        toolName: 'birdeye_token_overview',
+        toolName: 'get-defi-token_overview',
+        playbookQuestion: 'Is it alive?',
         birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/token_overview',
         providerUsed: 'solana-rpc+dexscreener',
         cached: false,

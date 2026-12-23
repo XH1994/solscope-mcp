@@ -1,8 +1,23 @@
-# SolScope MCP — Fail-Closed Solana AI Token Research & Token-2022 Risk Radar
+# SolScope MCP — Fail-Closed 6-Tool Solana Token Research & Token-2022 Risk Radar
 
-> Built by **Hugo Xie ([@XH1994_sol](https://x.com/XH1994_sol) · `github.com/xh1994`)** for **Superteam Vietnam — Build Station: Winter Challenge** (*Liveshop: Build an AI-Powered Token Research Agent with the Birdeye MCP Server*).
+> Built by **Hugo Xie ([@XH1994_sol](https://x.com/XH1994_sol) · `github.com/xh1994`)** during **Superteam Vietnam — Build Station: Winter Challenge** (*Liveshop: Build an AI-Powered Token Research Agent with the Birdeye MCP Server* by **Tran Ba Dat**, Senior Backend Developer at Birdeye Data).
 
-**SolScope MCP** pairs the official **Birdeye Remote MCP Server (`https://mcp.birdeye.so/mcp`)** with a **Fail-Closed Solana Mainnet RPC + DexScreener Dual-Engine Adapter** and a **Deterministic 4-Pillar Safety Rubric (`0–100`)**. It eliminates `BigInt` decimal overflow hallucinations, audits dangerous **SPL Token-2022 extensions** (`permanentDelegate`, `transferFeeConfig`, `defaultAccountState`), and separates DEX/Program PDA vaults from EOA whale wallets before LLM synthesis.
+**SolScope MCP** implements **Tran Ba Dat's Slide 11 Token Research Playbook (*"Six tools: one finds the token, five answer"*)** while solving the #1 barrier for free-tier Solana builders: on Birdeye's free plan, **`get-defi-token_security`** and **`get-holder-v1-distribution`** are gated behind the paid **`Lite+`** tier. SolScope pairs Birdeye's Remote MCP Server (`https://mcp.birdeye.so/mcp`) with a **Fail-Closed Solana Mainnet RPC + DexScreener Dual-Engine Fallback**, unlocking SPL & Token-2022 contract security, exact `BigInt` supply math, and 2-hop PDA holder auditing at **`$0` cost** (and seamlessly upgrading when a Birdeye `Lite+` key is provided).
+
+---
+
+## Tran Ba Dat's Slide 11 Playbook Implemented (`1 Finds + 5 Answer`)
+
+| Slide 11 Question | Official Birdeye MCP Tool | Birdeye Plan Tier | SolScope Dual-Engine Upgrade |
+| :--- | :--- | :--- | :--- |
+| **1. Which token?** | `get-defi-v3-search` | Free | Resolves token symbol/name (`JUP`, `BONK`, `WIF`) → verified Solana Base58 mint |
+| **2. Is it alive?** | `get-defi-token_overview` | Free | Base-pair filtered price, market cap, multi-pool liquidity & 24h volume |
+| **3. Is it safe?** | `get-defi-token_security` | **Lite+** *(Unlocked Free)* | Fail-closed SPL & Token-2022 Mint/Freeze, `permanentDelegate`, `transferFeeConfig` & `BigInt` supply via Solana RPC |
+| **4. Who holds it?** | `get-holder-v1-distribution` | **Lite+** *(Unlocked Free)* | 2-hop `getMultipleAccounts` DEX/Program PDA vault vs EOA whale classifier |
+| **5. Who is buying?** | `get-defi-v2-tokens-top_traders` | Free | 24h buy/sell execution split, `>93%` buy honeypot detector & Vol/Liq wash ratio |
+| **6. How has price moved?** | `get-defi-v3-ohlcv` | Free | Birdeye 1H candles (with key) + transparent 24H anchor trajectory (zero-key) |
+
+*(Plus `solscope_full_research_report` — scoping the AI agent strictly to these 6 tools with a 60s LRU burst cache so it never gets lost across ~100 MCP tools or burns runaway paid/x402 calls.)*
 
 ---
 
@@ -10,30 +25,16 @@
 
 ```mermaid
 flowchart LR
-    CLIENT["SolScope Web Terminal / Claude Code / Cursor"] --> MCP["SolScope MCP Server (@modelcontextprotocol/sdk)"]
-    MCP --> CACHE["60s LRU Burst Cache"]
-    CACHE -->|Primary: X-API-KEY| BDS["Birdeye MCP & BDS API (mcp.birdeye.so/mcp)"]
-    CACHE -->|Zero-Key On-Chain Audit| RPC["Solana Mainnet Multi-RPC (getAccountInfo + 2-Hop getMultipleAccounts)"]
-    CACHE -->|Zero-Key Market Flow| DEX["DexScreener Base-Matched Solana Pools"]
+    CLIENT["SolScope Web Terminal / Claude Code / Cursor"] --> MCP["SolScope 6-Tool MCP Server (@modelcontextprotocol/sdk)"]
+    MCP --> CACHE["60s LRU Burst Cache (Cost & Rate Guard)"]
+    CACHE -->|Lite+ Key Configured| BDS["Birdeye MCP & BDS API (mcp.birdeye.so/mcp)"]
+    CACHE -->|Zero-Key Lite+ Unlock| RPC["Solana Mainnet Multi-RPC (getAccountInfo + 2-Hop getMultipleAccounts)"]
+    CACHE -->|Zero-Key Search & Flow| DEX["DexScreener Base-Matched Solana Pools"]
     BDS --> RUBRIC["Fail-Closed 4-Pillar Safety Scorer (0-100)"]
     RPC --> RUBRIC
     DEX --> RUBRIC
     RUBRIC --> MEMO["Deterministic Synthesis & Local MCP Copilot"]
 ```
-
----
-
-## Key Engineering Highlights
-
-1. **Fail-Closed SPL & Token-2022 Extension Security Audit**
-   - Unlike naive wrappers that default missing RPC responses to `mintAuthority: null` (*Revoked / Safe*), SolScope tracks `authoritiesVerified` and **fails closed** (capping unverified tokens at `<= 55/100`).
-   - Parses `getAccountInfo(jsonParsed)` **Token-2022 extensions** directly on-chain to catch active **`permanentDelegate`** seizure hooks, confiscatory **`transferFeeConfig`** taxes (e.g., `2500 bps / 25%`), and **`defaultAccountState: frozen`** traps.
-2. **Exact `BigInt` Supply Math (Zero `MAX_SAFE_INTEGER` Overflow)**
-   - Meme coins like `BONK` have raw u64 supplies (`~8.88 × 10^18`) exceeding JavaScript's `Number.MAX_SAFE_INTEGER` (`9.007 × 10^15`) by **1,000x**. `bigIntSupplyToUi()` performs exact `BigInt` quotient/remainder scaling before floating conversion.
-3. **2-Hop `getMultipleAccounts` PDA Vault vs EOA Whale Classifier**
-   - Because `getTokenLargestAccounts` returns SPL Token Accounts (not AMM pool PDAs), SolScope inspects each token account's `.owner` authority and checks both known DEX authorities (Raydium V4/CPMM, Orca, Meteora) and non-System-Program PDAs to distinguish protocol vaults from insider EOA wallets.
-4. **Verified In-Memory MCP JSON-RPC Protocol Self-Test**
-   - Ships with an automated `@modelcontextprotocol/sdk` `Client ↔ McpServer` `InMemoryTransport` handshake test (`npm run test:engine` and `/api/mcp/selftest` in the live UI).
 
 ---
 
@@ -43,7 +44,7 @@ flowchart LR
 # 1. Install dependencies
 npm install
 
-# 2. Run unit, BigInt, Fail-Closed, Live Mainnet & MCP JSON-RPC protocol tests
+# 2. Run unit, BigInt, Fail-Closed, Live Mainnet & 7-Tool MCP JSON-RPC protocol tests
 npm run test:engine
 
 # 3. Build frontend & start the unified SolScope MCP server (http://127.0.0.1:4174)
@@ -87,20 +88,6 @@ Included directly at [`.mcp.json`](./.mcp.json) in the repository root using off
   }
 }
 ```
-
-> **Note for Claude Desktop**: If launching from a global config file outside this directory, set `"cwd"` to your local `solscope-mcp` absolute path or pass the absolute path to `src/mcp/server.ts`.
-
----
-
-## Winter Challenge Race Update — Real Blockers & Reusable Takeaways
-
-- **What Inspired This Build**: Superteam Vietnam's *Build an AI-Powered Token Research Agent with the Birdeye MCP Server* workshop demonstrated how cleanly MCP bridges live Solana data into AI workflows — inspiring a deterministic contract safety layer in front of LLM synthesis.
-- **Where I Got Stuck**:
-  1. `BONK`'s raw supply (`8.88e18`) overflowed `Number.MAX_SAFE_INTEGER`, and naive SPL checks missed Token-2022 `permanentDelegate` and `transferFeeConfig` traps.
-  2. Free public Solana RPCs block unindexed `getTokenLargestAccounts` (`HTTP 403 / 429`), and naive `null` defaults fail open when RPCs time out.
-  3. DexScreener token lookups return pairs where major tokens (`JUP`, `SOL`, `USDC`) are the *quote* token, corrupting symbol/price unless filtered strictly by `baseToken.address === mint`.
-- **How I Solved It**:
-  - Built a **Fail-Closed Dual-Engine MCP Adapter** combining Birdeye MCP (`mcp.birdeye.so/mcp`) with multi-RPC failover, `BigInt` supply scaling, Token-2022 extension parsing, 2-hop PDA owner classification, and a 60s LRU burst cache.
 
 ---
 

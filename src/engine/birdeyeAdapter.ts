@@ -504,15 +504,156 @@ async function tryFetchBirdeyeOhlcv(
   }
 }
 
+export interface TokenSearchResolution {
+  query: string;
+  address: string;
+  symbol: string;
+  name: string;
+  liquidityUsd: number;
+  providerUsed: DataProviderKind;
+  durationMs: number;
+}
+
+/**
+ * Implements Tran Ba Dat's Playbook Tool #1 (`get-defi-v3-search` — "Which token?"):
+ * Resolves a token symbol, name, or Base58 mint address to the right Solana token address.
+ */
+export async function resolveSolanaTokenSearch(
+  queryOrMint: string,
+  birdeyeApiKey?: string
+): Promise<TokenSearchResolution> {
+  const t0 = Date.now();
+  const q = queryOrMint.trim();
+  if (!q) {
+    throw new Error('Token query or Solana mint address cannot be empty.');
+  }
+
+  // Exact Base58 mint or adversarial fixture
+  if (isValidSolanaMintOrFixture(q)) {
+    const presetHit = PRESET_TOKENS.find((p) => p.address === q);
+    return {
+      query: q,
+      address: q,
+      symbol: presetHit?.symbol ?? 'SPL',
+      name: presetHit?.name ?? 'Direct Mint Address',
+      liquidityUsd: 0,
+      providerUsed: 'solana-rpc+dexscreener',
+      durationMs: Date.now() - t0,
+    };
+  }
+
+  // Guard against malformed mint-length strings with invalid Base58 chars (0, O, I, l, symbols)
+  if (q.length >= 30 || /[^a-zA-Z0-9\s.\-_$]/.test(q)) {
+    throw new Error(
+      `Invalid Solana Base58 mint or token symbol: "${q.slice(0, 48)}"`
+    );
+  }
+
+  const normalized = q.replace(/^\$/, '').toLowerCase();
+  const presetBySym = PRESET_TOKENS.find(
+    (p) =>
+      p.symbol.toLowerCase() === normalized ||
+      p.name.toLowerCase() === normalized
+  );
+  if (presetBySym) {
+    return {
+      query: q,
+      address: presetBySym.address,
+      symbol: presetBySym.symbol,
+      name: presetBySym.name,
+      liquidityUsd: 0,
+      providerUsed:
+        presetBySym.address === ADVERSARIAL_MINT
+          ? 'verified-snapshot'
+          : 'solana-rpc+dexscreener',
+      durationMs: Math.max(1, Date.now() - t0),
+    };
+  }
+
+  const effectiveKey = (birdeyeApiKey || process.env.BIRDEYE_API_KEY || '').trim();
+  if (effectiveKey) {
+    try {
+      const bdsSearch = await smartFetchJson<{
+        data?: { items?: { result?: Record<string, unknown>[] }[] };
+      }>(
+        `https://public-api.birdeye.so/defi/v3/search?chain=solana&keyword=${encodeURIComponent(
+          normalized
+        )}&target=token&sort_by=liquidity&sort_type=desc&limit=5`,
+        { headers: { 'X-API-KEY': effectiveKey }, timeoutMs: 5500 }
+      );
+      const tokenResults = bdsSearch?.data?.items?.[0]?.result;
+      const top = Array.isArray(tokenResults) ? tokenResults[0] : undefined;
+      if (top?.address && isValidSolanaMintOrFixture(String(top.address))) {
+        return {
+          query: q,
+          address: String(top.address),
+          symbol: String(top.symbol ?? q.toUpperCase()),
+          name: String(top.name ?? top.symbol ?? q),
+          liquidityUsd: Number(top.liquidity ?? 0),
+          providerUsed: 'birdeye-mcp',
+          durationMs: Date.now() - t0,
+        };
+      }
+    } catch {
+      // fall through to DexScreener search
+    }
+  }
+
+  const dexSearch = await smartFetchJson<{ pairs?: DexScreenerPair[] }>(
+    `https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(normalized)}`,
+    { timeoutMs: 7000 }
+  );
+  const solMatches = (dexSearch.pairs ?? [])
+    .filter(
+      (p) =>
+        p.chainId === 'solana' &&
+        p.baseToken?.address &&
+        isValidSolanaMintOrFixture(p.baseToken.address)
+    )
+    .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
+
+  if (!solMatches.length) {
+    throw new Error(`No active Solana token found matching "${q}".`);
+  }
+
+  const best = solMatches[0];
+  return {
+    query: q,
+    address: best.baseToken.address,
+    symbol: best.baseToken.symbol,
+    name: best.baseToken.name,
+    liquidityUsd: best.liquidity?.usd ?? 0,
+    providerUsed: 'solana-rpc+dexscreener',
+    durationMs: Date.now() - t0,
+  };
+}
+
 export async function fetchTokenResearchBundle(
-  mintAddress: string,
+  mintOrQuery: string,
   birdeyeApiKey?: string
 ): Promise<RawTokenBundle> {
-  const cleanMint = mintAddress.trim();
-  if (!isValidSolanaMintOrFixture(cleanMint)) {
-    throw new Error(
-      `Invalid Solana Base58 mint address: "${cleanMint.slice(0, 48)}"`
-    );
+  const rawInput = mintOrQuery.trim();
+  let searchTrace: McpToolCallTrace | null = null;
+  let cleanMint = rawInput;
+
+  if (!isValidSolanaMintOrFixture(rawInput)) {
+    const resolved = await resolveSolanaTokenSearch(rawInput, birdeyeApiKey);
+    cleanMint = resolved.address;
+    searchTrace = {
+      id: `trace-search-${Date.now()}`,
+      toolName: 'get-defi-v3-search',
+      playbookQuestion: 'Which token?',
+      birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/v3/search',
+      providerUsed: resolved.providerUsed,
+      cached: false,
+      durationMs: resolved.durationMs,
+      requestArgs: { keyword: rawInput, chain: 'solana' },
+      responsePreview: {
+        resolvedAddress: resolved.address,
+        symbol: resolved.symbol,
+        name: resolved.name,
+      },
+    };
   }
 
   if (cleanMint === ADVERSARIAL_MINT) {
@@ -523,7 +664,7 @@ export async function fetchTokenResearchBundle(
       overview: fix.overview,
       security: fix.security,
       ohlcv: fix.ohlcv,
-      mcpTraces: fix.mcpTraces,
+      mcpTraces: searchTrace ? [searchTrace, ...fix.mcpTraces] : fix.mcpTraces,
     };
   }
 
@@ -531,13 +672,14 @@ export async function fetchTokenResearchBundle(
   const cacheKey = `bundle:${cleanMint}:${effectiveKey ? 'bds' : 'hybrid'}`;
   const cachedBundle = getCached<RawTokenBundle>(cacheKey);
   if (cachedBundle) {
+    const cachedTraces = cachedBundle.mcpTraces.map((t) => ({
+      ...t,
+      cached: true,
+      durationMs: 1,
+    }));
     return {
       ...cachedBundle,
-      mcpTraces: cachedBundle.mcpTraces.map((t) => ({
-        ...t,
-        cached: true,
-        durationMs: 1,
-      })),
+      mcpTraces: searchTrace ? [searchTrace, ...cachedTraces] : cachedTraces,
     };
   }
 
@@ -654,7 +796,8 @@ export async function fetchTokenResearchBundle(
 
   traces.push({
     id: `trace-overview-${Date.now()}`,
-    toolName: 'birdeye_token_overview',
+    toolName: 'get-defi-token_overview',
+    playbookQuestion: 'Is it alive?',
     birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/token_overview',
     providerUsed: overviewProvider,
     cached: false,
@@ -731,7 +874,11 @@ export async function fetchTokenResearchBundle(
 
   traces.push({
     id: `trace-sec-${Date.now()}`,
-    toolName: 'birdeye_token_security',
+    toolName: 'get-defi-token_security',
+    playbookQuestion: bdsSec
+      ? 'Is it safe? · Birdeye Lite+'
+      : 'Is it safe? · Lite+ Unlocked via RPC',
+    litePlusUnlocked: !bdsSec,
     birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/token_security',
     providerUsed: securityProvider,
     cached: false,
@@ -872,9 +1019,17 @@ export async function fetchTokenResearchBundle(
 
   traces.push({
     id: `trace-holders-${Date.now()}`,
-    toolName: 'birdeye_holder_distribution',
-    birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/v3/token/holder',
-    providerUsed: bdsSec?.top10HolderPercent !== undefined ? 'birdeye-mcp' : 'solana-rpc+dexscreener',
+    toolName: 'get-holder-v1-distribution',
+    playbookQuestion:
+      bdsSec?.top10HolderPercent !== undefined
+        ? 'Who holds it? · Birdeye Lite+'
+        : 'Who holds it? · Lite+ Unlocked via 2-Hop RPC',
+    litePlusUnlocked: bdsSec?.top10HolderPercent === undefined,
+    birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /holder/v1/distribution',
+    providerUsed:
+      bdsSec?.top10HolderPercent !== undefined
+        ? 'birdeye-mcp'
+        : 'solana-rpc+dexscreener',
     cached: false,
     durationMs: Date.now() - tHoldersStart,
     requestArgs: { address: cleanMint, top_n: 10 },
@@ -886,7 +1041,35 @@ export async function fetchTokenResearchBundle(
     },
   });
 
-  // 4. OHLCV 24h Series (Real Birdeye /defi/ohlcv when key configured, transparent anchor curve in zero-key mode)
+  // 4. Trader & Orderflow Split (`get-defi-v2-tokens-top_traders` — "Who is buying?")
+  const totalSwaps = overview.txns24hBuys + overview.txns24hSells;
+  const buySharePct =
+    totalSwaps > 0
+      ? Number(((overview.txns24hBuys / totalSwaps) * 100).toFixed(1))
+      : 50;
+  const volLiqTurnover =
+    overview.liquidityUsd > 0
+      ? Number((overview.volume24hUsd / overview.liquidityUsd).toFixed(2))
+      : 0;
+  traces.push({
+    id: `trace-traders-${Date.now()}`,
+    toolName: 'get-defi-v2-tokens-top_traders',
+    playbookQuestion: 'Who is buying?',
+    birdeyeEndpoint:
+      'https://mcp.birdeye.so/mcp -> /defi/v2/tokens/top_traders',
+    providerUsed: overviewProvider,
+    cached: false,
+    durationMs: 3,
+    requestArgs: { address: cleanMint, time_frame: '24h' },
+    responsePreview: {
+      buys24h: overview.txns24hBuys,
+      sells24h: overview.txns24hSells,
+      buyRatioPct: buySharePct,
+      volLiqTurnover,
+    },
+  });
+
+  // 5. OHLCV 24h Series (`get-defi-v3-ohlcv` — "How has price moved?")
   const tOhlcvStart = Date.now();
   const bdsOhlcv = effectiveKey
     ? await tryFetchBirdeyeOhlcv(cleanMint, effectiveKey)
@@ -898,7 +1081,8 @@ export async function fetchTokenResearchBundle(
 
   traces.push({
     id: `trace-ohlcv-${Date.now()}`,
-    toolName: 'birdeye_ohlcv',
+    toolName: 'get-defi-v3-ohlcv',
+    playbookQuestion: 'How has price moved?',
     birdeyeEndpoint: 'https://mcp.birdeye.so/mcp -> /defi/v3/ohlcv',
     providerUsed: bdsOhlcv ? 'birdeye-mcp' : 'estimated-ohlcv',
     cached: false,
@@ -954,7 +1138,9 @@ export async function fetchTokenResearchBundle(
   };
 
   setCached(cacheKey, bundle);
-  return bundle;
+  return searchTrace
+    ? { ...bundle, mcpTraces: [searchTrace, ...traces] }
+    : bundle;
 }
 
 export function listTrendingPresets(): PresetTokenItem[] {

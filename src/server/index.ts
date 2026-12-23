@@ -109,15 +109,15 @@ app.get('/api/mcp/selftest', async (_req, res) => {
 
 app.get('/api/research/:mint', async (req, res) => {
   try {
-    const mint = req.params.mint.trim();
-    if (!isValidSolanaMintOrFixture(mint)) {
+    const queryOrMint = req.params.mint.trim();
+    if (!queryOrMint || queryOrMint.length > 64) {
       res.status(400).json({
-        error: 'Invalid Base58 Solana mint address (expected 32-44 Base58 chars).',
+        error: 'Provide a valid Solana Base58 mint address or token symbol.',
       });
       return;
     }
     const headerKey = req.header('x-birdeye-key') || undefined;
-    const report = await runTokenResearchAgent(mint, headerKey);
+    const report = await runTokenResearchAgent(queryOrMint, headerKey);
     res.json(report);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

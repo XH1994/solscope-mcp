@@ -396,8 +396,13 @@ export const App: React.FC = () => {
         ok: true,
         executedAt: new Date().toISOString(),
         durationMs: 14,
-        serverName: 'solscope-birdeye-mcp v1.1.0 (Browser Static Preview)',
+        serverName: 'solscope-birdeye-mcp v1.2.0 (6-Tool Playbook · Browser Preview)',
         registeredTools: STATIC_MCP_TOOLS.map((t) => t.name),
+        searchCheck: {
+          query: 'JUP',
+          resolvedMint: PRESET_TOKENS[0].address,
+          resolvedSymbol: 'JUP',
+        },
         liveCheck: {
           mint: PRESET_TOKENS[0].address,
           symbol: 'JUP',
@@ -581,8 +586,8 @@ export const App: React.FC = () => {
               className="mint-input mono"
               value={mintInput}
               onChange={(e) => setMintInput(e.target.value)}
-              placeholder="Paste any Base58 Solana SPL / Token-2022 mint address..."
-              aria-label="Solana token mint address"
+              placeholder="Search symbol/name via get-defi-v3-search (e.g. JUP, BONK, WIF) or paste Base58 Solana mint..."
+              aria-label="Solana token symbol or mint address"
             />
           </div>
           <button type="submit" className="scan-btn" disabled={loading}>
@@ -839,7 +844,7 @@ export const App: React.FC = () => {
                     On-Chain SPL &amp; Token-2022 Contract Audit
                   </div>
                   <span className="section-tag mono">
-                    birdeye_token_security · BigInt
+                    get-defi-token_security · Lite+ RPC Unlock
                   </span>
                 </div>
 
@@ -1040,7 +1045,7 @@ export const App: React.FC = () => {
                     Top Token Accounts (2-Hop PDA Vault vs EOA Wallet)
                   </div>
                   <span className="section-tag mono">
-                    birdeye_holder_distribution
+                    get-holder-v1-distribution · Lite+ RPC
                   </span>
                 </div>
 
@@ -1121,10 +1126,10 @@ export const App: React.FC = () => {
             <div className="section-head">
               <div className="section-title">
                 <Terminal size={16} color="#14f195" />
-                Live 4-Tool MCP Execution Trace ({report.overview.symbol})
+                Live 6-Tool Playbook Execution Trace ({report.overview.symbol})
               </div>
               <span className="section-tag mono">
-                {report.mcpTraces.length} CHAINED CALLS
+                {report.mcpTraces.length} PLAYBOOK CALLS
               </span>
             </div>
 
@@ -1132,9 +1137,27 @@ export const App: React.FC = () => {
               <div key={tr.id} className="trace-card">
                 <div className="trace-head">
                   <div>
-                    <strong className="mono" style={{ color: '#14f195' }}>
-                      tools/call → {tr.toolName}
-                    </strong>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <strong className="mono" style={{ color: '#14f195' }}>
+                        tools/call → {tr.toolName}
+                      </strong>
+                      <span
+                        className={
+                          tr.litePlusUnlocked
+                            ? 'tier-badge-lite'
+                            : 'tier-badge-free'
+                        }
+                      >
+                        {tr.playbookQuestion}
+                      </span>
+                    </div>
                     <div
                       className="mono"
                       style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}
@@ -1293,6 +1316,7 @@ export const App: React.FC = () => {
                     {
                       server: selfTest.serverName,
                       registeredTools: selfTest.registeredTools,
+                      searchToolCheck: selfTest.searchCheck,
                       liveMainnetCall: selfTest.liveCheck,
                       adversarialToken2022Call: selfTest.adversarialCheck,
                     },
@@ -1341,8 +1365,48 @@ export const App: React.FC = () => {
           </div>
 
           <div className="memo-headline">
-            Workshop Context: {workshop.sessionTitle} — {workshop.speaker}
+            Workshop Applied: {workshop.sessionTitle} — {workshop.speaker}
           </div>
+
+          {workshop.slide11Playbook && workshop.slide11Playbook.length > 0 && (
+            <div className="playbook-table-wrap">
+              <table className="playbook-table">
+                <thead>
+                  <tr>
+                    <th>Tran Ba Dat Slide 11 Question</th>
+                    <th>Official Birdeye MCP Tool</th>
+                    <th>Birdeye Plan Tier</th>
+                    <th>SolScope Dual-Engine Upgrade</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {workshop.slide11Playbook.map((row) => {
+                    const isLite = row.tier.startsWith('Lite+');
+                    return (
+                      <tr key={row.tool}>
+                        <td style={{ fontWeight: 700, color: '#f8fafc' }}>
+                          {row.question}
+                        </td>
+                        <td className="mono" style={{ color: '#14f195' }}>
+                          {row.tool}
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              isLite ? 'tier-badge-lite' : 'tier-badge-free'
+                            }
+                          >
+                            {row.tier}
+                          </span>
+                        </td>
+                        <td>{row.solscopeUpgrade}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <div className="learning-grid">
             <div className="learning-card">

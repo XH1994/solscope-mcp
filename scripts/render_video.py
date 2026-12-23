@@ -398,9 +398,10 @@ async def main() -> None:
 
         async def setup_scene4_mcp_trace(page):
             await page.evaluate("window.scrollTo(0, 0)")
-            # Load real Solana Mainnet JUP BEFORE switching to MCP Trace so all 4 real tool calls display!
+            # Trigger symbol search "JUP" so Tool #1 (`get-defi-v3-search`) + all 5 answer tools (6 Playbook tools total!) appear in MCP Trace!
             await page.click("button.nav-tab:has-text('Terminal')")
-            await page.click("button.preset-chip:has-text('JUP')")
+            await page.fill("input.mint-input", "JUP")
+            await page.click("button.scan-btn")
             await wait_for_mint_ready(page, JUP_MINT)
             await page.click("button.nav-tab:has-text('MCP Trace')")
             await page.wait_for_timeout(250)
@@ -424,12 +425,12 @@ async def main() -> None:
                 "setup": setup_scene1_jup,
                 "captions": [
                     {
-                        "display": "Hi Solana builders! For Superteam Vietnam's Winter Challenge, I built SolScope MCP alongside the Birdeye MCP Server workshop.",
-                        "spoken": "Hi Solana builders! For Superteam Vietnam's Winter Challenge, I built SolScope M C P alongside the Birdeye M C P Server workshop.",
+                        "display": "Hi Solana builders! After joining Tran Ba Dat's Birdeye MCP Live Build, I built SolScope MCP for Superteam Vietnam's Winter Challenge.",
+                        "spoken": "Hi Solana builders! After joining Tran Ba Dat's Birdeye M C P Live Build, I built SolScope M C P for Superteam Vietnam's Winter Challenge.",
                     },
                     {
-                        "display": f"It audits real-time Solana tokens — scoring Jupiter {jup_score}/100 with revoked SPL Mint & Freeze authorities and {jup_liq_disp} DEX liquidity.",
-                        "spoken": f"It audits real-time Solana tokens, scoring Jupiter {jup_score} out of one hundred, with revoked S P L Mint and Freeze authorities and {jup_liq_m:.2f} million dollars in decentralized exchange liquidity.",
+                        "display": f"It runs Dat's 6-tool Token Research Playbook — scoring Jupiter {jup_score}/100 with revoked SPL authorities and {jup_liq_disp} DEX liquidity.",
+                        "spoken": f"It runs Dat's six-tool Token Research Playbook, scoring Jupiter {jup_score} out of one hundred, with revoked S P L authorities and {jup_liq_m:.2f} million dollars in decentralized exchange liquidity.",
                         "on_start": cap1b_copilot,
                     },
                 ],
@@ -438,12 +439,12 @@ async def main() -> None:
                 "setup": setup_scene2_bonk,
                 "captions": [
                     {
-                        "display": "Where I got stuck: BONK's 88-trillion raw supply overflows JavaScript's MAX_SAFE_INTEGER by 1,000x, breaking naive LLM parsers.",
-                        "spoken": "Where I got stuck: BONK's eighty-eight trillion raw supply overflows JavaScript's max safe integer by one thousand times, breaking naive L L M parsers.",
+                        "display": "On Slide 11, Dat noted a key blocker: Birdeye's free plan cannot call get-defi-token_security or get-holder-v1-distribution (Lite+ only).",
+                        "spoken": "On Slide eleven, Dat noted a key blocker: Birdeye's free plan cannot call token security or holder distribution, which require a paid Lite Plus plan.",
                     },
                     {
-                        "display": "Public Solana RPCs also block unindexed getTokenLargestAccounts with HTTP 403/429 — showing why Birdeye's indexed MCP is essential.",
-                        "spoken": "Public Solana R P C nodes also block unindexed largest-account scans with H T T P four-oh-three and four-twenty-nine errors, showing why Birdeye's indexed M C P is essential.",
+                        "display": "Meanwhile BONK's 88-trillion raw supply overflows MAX_SAFE_INTEGER by 1,000x, and public RPCs throttle unindexed holder scans with HTTP 403/429.",
+                        "spoken": "Meanwhile BONK's eighty-eight trillion raw supply overflows JavaScript's max safe integer by one thousand times, and public R P C nodes throttle unindexed holder scans.",
                     },
                 ],
             },
@@ -451,8 +452,8 @@ async def main() -> None:
                 "setup": setup_scene3_rugsim,
                 "captions": [
                     {
-                        "display": "In our adversarial Token-2022 stress test, SolScope fails closed and plunges the safety score to 10/100 HIGH RUG DANGER.",
-                        "spoken": "In our adversarial Token twenty-twenty-two stress test, SolScope fails closed and plunges the safety score to ten out of one hundred, high rug danger.",
+                        "display": "SolScope unlocks Lite+ safety checks free via Solana RPC — plunging this Token-2022 honeypot to 10/100 HIGH RUG DANGER.",
+                        "spoken": "SolScope unlocks Lite Plus safety checks free via Solana R P C, plunging this Token twenty-twenty-two honeypot to ten out of one hundred, high rug danger.",
                     },
                     {
                         "display": "It catches active Mint & Freeze keys, Token-2022 Permanent Delegate seizure hooks, a 25% transfer tax, and 96% buy-only honeypot flow.",
@@ -465,12 +466,12 @@ async def main() -> None:
                 "setup": setup_scene4_mcp_trace,
                 "captions": [
                     {
-                        "display": "Under MCP Trace, SolScope chains 4 real-time tools: birdeye_token_overview, token_security, holder_distribution, and ohlcv.",
-                        "spoken": "Under M C P Trace, SolScope chains four real-time tools: Birdeye token overview, token security, holder distribution, and twenty-four hour price history.",
+                        "display": "Scoping ~100 Birdeye MCP tools down to Dat's 6-tool playbook: get-defi-v3-search finds the mint, and 5 tools answer with a 60s cache.",
+                        "spoken": "Scoping nearly one hundred Birdeye M C P tools down to Dat's six-tool playbook: v three search finds the mint, and five tools answer with a sixty-second burst cache.",
                     },
                     {
-                        "display": "Drop our root .mcp.json with mcp-remote x-api-key header auth directly into Claude Code or Cursor alongside a 60s burst cache.",
-                        "spoken": "Any builder can drop our root dot M C P dot JSON file, with M C P remote header authentication, directly into Claude Code or Cursor alongside a sixty-second burst cache.",
+                        "display": "Drop our root .mcp.json with mcp-remote x-api-key header auth into Claude Code or Cursor to stop irrelevant calls & runaway API costs.",
+                        "spoken": "Drop our root dot M C P dot JSON file with M C P remote header authentication into Claude Code or Cursor to prevent irrelevant calls and runaway A P I costs.",
                     },
                 ],
             },
@@ -478,12 +479,12 @@ async def main() -> None:
                 "setup": setup_scene5_selftest_code,
                 "captions": [
                     {
-                        "display": "Here is our live MCP Client-to-Server JSON-RPC self-test passing alongside the exact TypeScript BigInt & Fail-Closed hard-cap code.",
-                        "spoken": "Here is our real-time M C P Client-to-Server JSON R P C self-test passing alongside the exact TypeScript BigInt and Fail-Closed hard-cap source code.",
+                        "display": "Here is our live 7-tool MCP JSON-RPC self-test passing alongside the exact TypeScript BigInt & Token-2022 extension audit source.",
+                        "spoken": "Here is our real-time seven-tool M C P JSON R P C self-test passing alongside the exact TypeScript BigInt and Token twenty-twenty-two extension audit source.",
                     },
                     {
-                        "display": "If Solana RPC times out, SolScope never defaults authorities to null — it caps unverified tokens at 55/100 instead of failing open.",
-                        "spoken": "If a Solana R P C node times out, SolScope never defaults authorities to null. It caps unverified tokens at fifty-five out of one hundred instead of failing open.",
+                        "display": "If Solana RPC times out, SolScope never defaults authorities to null — it fails closed and caps unverified tokens at 55/100.",
+                        "spoken": "If a Solana R P C node times out, SolScope never defaults authorities to null. It fails closed and caps unverified tokens at fifty-five out of one hundred.",
                         "smooth_code_scroll_bottom": True,
                     },
                 ],
@@ -492,12 +493,12 @@ async def main() -> None:
                 "setup": setup_scene6_learnings,
                 "captions": [
                     {
-                        "display": "My reusable builder takeaway: pair Birdeye's indexed MCP data with deterministic BigInt & Token-2022 pre-scoring before LLM synthesis.",
-                        "spoken": "My reusable builder takeaway: pair Birdeye's indexed M C P data with deterministic BigInt and Token twenty-twenty-two pre-scoring before L L M synthesis.",
+                        "display": "Takeaway from Dat's session: scope agents to 6 focused MCP tools, unlock Lite+ security via RPC fallback, and pre-score deterministically.",
+                        "spoken": "Key takeaway from Dat's session: scope agents to six focused M C P tools, unlock Lite Plus security via R P C fallback, and pre-score risk deterministically.",
                     },
                     {
-                        "display": "SolScope MCP is open-source at github.com/xh1994/solscope-mcp — excited to keep shipping updates for Superteam Vietnam's Winter Challenge!",
-                        "spoken": "SolScope M C P is open-source on GitHub at X H nineteen ninety-four. Excited to keep shipping updates for Superteam Vietnam's Winter Challenge!",
+                        "display": "SolScope MCP is open-source at github.com/xh1994/solscope-mcp — thanks to Tran Ba Dat, Birdeye, and Superteam Vietnam!",
+                        "spoken": "SolScope M C P is open-source on GitHub at X H nineteen ninety-four. Huge thanks to Tran Ba Dat, Birdeye, and Superteam Vietnam!",
                     },
                 ],
             },

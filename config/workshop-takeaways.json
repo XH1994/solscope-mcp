@@ -6,14 +6,52 @@
   "builderHandle": "@XH1994_sol",
   "githubUsername": "xh1994",
   "birdeyeMcpEndpoint": "https://mcp.birdeye.so/mcp",
+  "liveStreamObservation": "In Tran Ba Dat's Slide 11 Playbook ('Six tools: one finds the token, five answer'), he showed how scoping an agent from ~100 Birdeye MCP tools down to 6 core tools prevents irrelevant tool calls — and highlighted that get-defi-token_security and get-holder-v1-distribution require Birdeye's paid Lite+ tier.",
   "keyTakeaways": [
-    "Pre-score SPL authorities and Token-2022 extensions (permanentDelegate, transferFeeConfig) deterministically with BigInt math before LLM synthesis to eliminate hallucinations.",
-    "Fail closed when Solana RPC authority lookups time out — never default missing RPC responses to null (REVOKED/SAFE).",
-    "Use two-hop getMultipleAccounts owner inspection to separate real DEX/Program PDA vaults from EOA whale wallets, paired with a 60s LRU burst cache."
+    "Scope token-research agents strictly to Tran Ba Dat's 6-tool playbook (get-defi-v3-search + 5 answer tools) with a 60s burst cache to prevent 100-tool hallucination and runaway API/x402 costs.",
+    "Unlock Birdeye's Lite+-gated security & holder checks (get-defi-token_security & get-holder-v1-distribution) for free-tier builders via fail-closed Solana Mainnet RPC + 2-hop PDA vault inspection.",
+    "Pre-score SPL authorities, Token-2022 extensions (permanentDelegate, transferFeeConfig), and BigInt u64 supply deterministically before LLM synthesis — never fail open to null when RPCs time out."
   ],
   "blockerStory": {
-    "stuckOn": "Raw MCP JSON caused BigInt supply precision loss and missed Token-2022 permanentDelegate/transfer-fee traps; meanwhile public Solana RPCs returned HTTP 429 on mega-mint getTokenLargestAccounts and failed open when unreachable.",
-    "breakthrough": "Engineered a Fail-Closed Dual-Engine MCP Adapter (Birdeye MCP + Multi-RPC Failover) with BigInt supply parsing, Token-2022 extension auditing, 2-hop PDA vault detection, and deterministic 4-pillar risk scoring."
+    "stuckOn": "Per Dat's Slide 11 footnote, Birdeye's free tier cannot call get-defi-token_security or get-holder-v1-distribution (Lite+ required); meanwhile BONK's 8.8e18 raw supply overflowed MAX_SAFE_INTEGER, Token-2022 hid permanentDelegate/25% tax traps, and public Solana RPCs throttled unindexed largest-account scans with HTTP 403/429.",
+    "breakthrough": "Built a Fail-Closed Dual-Engine MCP Server implementing Dat's exact 6-tool playbook: unlocking Lite+ security & 2-hop PDA holder checks via Solana RPC in zero-key mode, seamlessly upgrading when a Birdeye Lite+ key is set."
   },
-  "liveStreamObservation": "Built for Superteam Vietnam's Birdeye MCP Server Live Build — connecting mcp.birdeye.so/mcp with deterministic on-chain Solana safety guardrails."
+  "slide11Playbook": [
+    {
+      "question": "1. Which token?",
+      "tool": "get-defi-v3-search",
+      "tier": "Free",
+      "solscopeUpgrade": "Resolves token symbol/name -> verified Solana Base58 mint address"
+    },
+    {
+      "question": "2. Is it alive?",
+      "tool": "get-defi-token_overview",
+      "tier": "Free",
+      "solscopeUpgrade": "Base-pair filtered price, market cap, multi-pool liquidity & 24h volume"
+    },
+    {
+      "question": "3. Is it safe?",
+      "tool": "get-defi-token_security",
+      "tier": "Lite+ (Unlocked Free via Solana RPC)",
+      "solscopeUpgrade": "Fail-closed SPL & Token-2022 Mint/Freeze, permanentDelegate, transferFee & BigInt supply"
+    },
+    {
+      "question": "4. Who holds it?",
+      "tool": "get-holder-v1-distribution",
+      "tier": "Lite+ (Unlocked Free via Solana RPC)",
+      "solscopeUpgrade": "2-hop getMultipleAccounts DEX/Program PDA vault vs EOA whale classifier"
+    },
+    {
+      "question": "5. Who is buying?",
+      "tool": "get-defi-v2-tokens-top_traders",
+      "tier": "Free",
+      "solscopeUpgrade": "24h buy/sell execution split, >93% buy honeypot detector & Vol/Liq wash ratio"
+    },
+    {
+      "question": "6. How has price moved?",
+      "tool": "get-defi-v3-ohlcv",
+      "tier": "Free",
+      "solscopeUpgrade": "Birdeye 1H candles (with key) + transparent 24H anchor trajectory (zero-key)"
+    }
+  ]
 }

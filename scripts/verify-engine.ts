@@ -90,7 +90,15 @@ async function main() {
     safetyScore: bonk.risk.overallScore,
   });
   assert(jup.security.authoritiesVerified, 'Expected JUP authoritiesVerified=true');
-  assert(jup.mcpTraces.length === 4, 'Expected 4 chained MCP traces on JUP');
+  assert(jup.mcpTraces.length === 5, `Expected 5 answer Playbook MCP traces on direct JUP mint, got ${jup.mcpTraces.length}`);
+
+  // Verify symbol query ("JUP") triggers Tool #1 `get-defi-v3-search` + 5 answer tools = all 6 Playbook tools!
+  const jupBySymbol = await runTokenResearchAgent('JUP');
+  assert(
+    jupBySymbol.mcpTraces.length === 6 &&
+      jupBySymbol.mcpTraces[0].toolName === 'get-defi-v3-search',
+    'Expected symbol search to chain all 6 Slide-11 Playbook tools starting with get-defi-v3-search'
+  );
   assert(
     BigInt(bonk.security.supplyRaw) > BigInt(Number.MAX_SAFE_INTEGER),
     'Expected BONK raw supply > MAX_SAFE_INTEGER'
@@ -105,8 +113,12 @@ async function main() {
   const selfTest = await runMcpProtocolSelfTest();
   console.log(selfTest);
   assert(
-    selfTest.registeredTools.length === 4,
-    'Expected 4 registered MCP tools'
+    selfTest.registeredTools.length === 7,
+    `Expected 7 registered MCP tools (6 Playbook + 1 Orchestrator), got ${selfTest.registeredTools.length}`
+  );
+  assert(
+    selfTest.searchCheck.resolvedMint === 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+    'Expected get-defi-v3-search to resolve JUP mint'
   );
   assert(
     selfTest.adversarialCheck.overallScore <= 22,
